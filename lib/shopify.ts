@@ -31,7 +31,7 @@ async function getStorefrontConfig() {
   return { domain, apiVersion: apiVersion || '2026-10', tokens };
 }
 
-export async function hasShopifyStorefrontConfig(): Promise<boolean> {
+export async function hasShopifyCatalogConfig(): Promise<boolean> {
   try {
     const config = await getStorefrontConfig();
     return config.tokens.length > 0 || Boolean((await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev');
@@ -80,7 +80,7 @@ function escapeShopifySearchQuery(value: string): string {
 }
 
 export class ShopifyConfigurationError extends Error {
-  constructor() { super('Shopify Storefront API is not configured.'); this.name = 'ShopifyConfigurationError'; }
+  constructor() { super('Shopify catalog integration is not configured.'); this.name = 'ShopifyConfigurationError'; }
 }
 
 export async function searchShopifyProducts(search = '', limit = 20): Promise<StorefrontProduct[]> {
