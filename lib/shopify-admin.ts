@@ -121,7 +121,7 @@ export async function shopifyAdminGraphql<T>(
 
   const payload = (await response.json()) as ShopifyGraphqlResponse<T>;
   if (payload.errors?.length || !payload.data) {
-    const messages = (payload.errors ?? []).map(error => String(error.message ?? "GraphQL error").replace(/[\\r\\n]+/g, " ").slice(0, 160));
+    const messages = (payload.errors ?? []).map(error => String(error.message ?? "GraphQL error").replace(/[\r\n]+/g, " ").slice(0, 160));
     throw new Error(`Shopify Admin GraphQL returned an error${messages.length ? `: ${messages.join("; ")}` : " (empty data response)"}.`);
   }
 
