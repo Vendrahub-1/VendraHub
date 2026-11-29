@@ -30,7 +30,7 @@ export default async function CustomerPage({ searchParams }: CustomerPageProps) 
     return [];
   });
   const checkoutEnabled = process.env.NEXT_PUBLIC_CHECKOUT_ENABLED === 'true';
-  const shopifyReady = await hasShopifyStorefrontConfig();
+  const shopifyReady = await hasShopifyCatalogConfig();
 
   return (
     <main className="vh-store">
