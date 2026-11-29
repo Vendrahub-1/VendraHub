@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { shopifyAdminGraphql } from "@/lib/shopify-admin";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/config";
 export const dynamic = "force-dynamic";
 type AdminProductsResponse = { products: { nodes: Array<{
   id: string; title: string; handle: string; description: string; publishedAt: string | null;
@@ -17,11 +19,66 @@ const PUBLIC_PRODUCTS_QUERY = `
    }
   }
  }`;
+type CustomerOrdersResponse = {
+  orders: { nodes: Array<{
+    id: string; name: string; createdAt: string; cancelledAt: string | null;
+    displayFinancialStatus: string; displayFulfillmentStatus: string;
+    totalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
+    lineItems: { nodes: Array<{ title: string; quantity: number; variant: { title: string } | null }> };
+    fulfillments: Array<{ createdAt: string; displayStatus: string | null; trackingInfo: Array<{ company: string | null; number: string | null; url: string | null }> }>;
+  }> };
+};
+
+const CUSTOMER_ORDERS_QUERY = `
+  query VendraHubCustomerOrders($first: Int!, $query: String!) {
+    orders(first: $first, query: $query, sortKey: CREATED_AT, reverse: true) {
+      nodes {
+        id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus
+        totalPriceSet { shopMoney { amount currencyCode } }
+        lineItems(first: 30) { nodes { title quantity variant { title } } }
+        fulfillments { createdAt displayStatus trackingInfo { company number url } }
+      }
+    }
+  }
+`;
 export async function GET(request: NextRequest) {
  const hasAdminAccessToken = Boolean(process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim());
  const hasClientCredentials = Boolean(process.env.SHOPIFY_CLIENT_ID && process.env.SHOPIFY_CLIENT_SECRET);
  if (!hasAdminAccessToken && !hasClientCredentials) return NextResponse.json({ error: "Not found." }, { status: 404 });
  const url = new URL(request.url);
+ if (url.searchParams.get("resource") === "customer-orders") {
+  const authorization = request.headers.get("authorization") ?? "";
+  const accessToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+  if (!accessToken) return NextResponse.json({ error: "Authentication required." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
+
+  const authClient = createSupabaseClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+   auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+  const { data: authData, error: authError } = await authClient.auth.getUser(accessToken);
+  const user = authData.user;
+  if (authError || !user?.email || !user.email_confirmed_at) {
+   return NextResponse.json({ error: "A verified customer session is required." }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
+  }
+
+  try {
+   const email = user.email.trim().toLowerCase();
+   const safeEmail = email.replace(/[^a-z0-9@._+-]/gi, "");
+   const data = await shopifyAdminGraphql<CustomerOrdersResponse>(CUSTOMER_ORDERS_QUERY, { first: 30, query: `email:${safeEmail}` });
+   const orders = data.orders.nodes.map(order => ({
+    id: order.id, name: order.name, createdAt: order.createdAt, cancelledAt: order.cancelledAt,
+    financialStatus: order.displayFinancialStatus, fulfillmentStatus: order.displayFulfillmentStatus,
+    total: order.totalPriceSet.shopMoney, items: order.lineItems.nodes,
+    fulfillments: order.fulfillments.map(fulfillment => ({
+     createdAt: fulfillment.createdAt, status: fulfillment.displayStatus,
+     tracking: fulfillment.trackingInfo.filter(info => info.url || info.number).map(info => ({ company: info.company, number: info.number, url: info.url })),
+    })),
+   }));
+   return NextResponse.json({ orders, source: "shopify" }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+   console.error("Authenticated customer order lookup failed:", error instanceof Error ? error.message : String(error));
+   return NextResponse.json({ error: "Order history is temporarily unavailable. Please try again later." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
+ }
  const requestedLimit = Number(url.searchParams.get("limit") ?? 20);
  const limit = Math.min(Math.max(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 20, 1), 20);
  const search = (url.searchParams.get("q") ?? "").slice(0, 100).replace(/[^\p{L}\p{N}\s-]/gu, " ").trim();
