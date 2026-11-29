@@ -50,7 +50,7 @@ if (!compatibilityDate.test(config)) {
 }
 
 const additions = [
-  !config.includes("compatibilityFlags:") ? 'compatibilityFlags: ["global_fetch_strictly_public"],' : null,
+  !config.includes("compatibilityFlags:") ? 'compatibilityFlags: ["global_fetch_strictly_public", "nodejs_compat"],' : null,
   !config.includes("observability:") ? 'observability: { enabled: true, headSamplingRate: 1, redactQueryString: false, logs: { enabled: true, headSamplingRate: 1, invocationLogs: true, persist: true }, traces: { enabled: true, headSamplingRate: 1, persist: true }, issues: { enabled: false } },' : null,
   workerName === "vendrahub" && !config.includes("placement:") ? 'placement: { mode: "smart" },' : null,
 ].filter(Boolean);

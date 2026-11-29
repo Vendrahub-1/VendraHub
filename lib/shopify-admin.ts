@@ -13,31 +13,45 @@ type ShopifyGraphqlResponse<T> = {
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
-function getShopifyConfig() {
-  const domain = process.env.SHOPIFY_STORE_DOMAIN?.trim().toLowerCase();
-  const clientId = process.env.SHOPIFY_CLIENT_ID;
-  const clientSecret = process.env.SHOPIFY_CLIENT_SECRET;
-  const adminAccessToken = process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim();
+async function runtimeEnv(name: string): Promise<string | undefined> {
+  // Load Cloudflare's runtime-only module on demand. A top-level import makes
+  // Next.js execute the Cloudflare module while collecting route data in CI.
+  try {
+    const { env } = await import("cloudflare:workers");
+    return (env as unknown as Record<string, string | undefined>)[name];
+  } catch {
+    // Keep local Node.js development and generic Next.js build environments usable.
+    return process.env[name];
+  }
+}
 
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
+async function getShopifyConfig() {
+  const [rawDomain, clientId, clientSecret] = await Promise.all([
+    runtimeEnv("SHOPIFY_STORE_DOMAIN"),
+    runtimeEnv("SHOPIFY_CLIENT_ID"),
+    runtimeEnv("SHOPIFY_CLIENT_SECRET"),
+  ]);
+  const domain = rawDomain?.trim().toLowerCase();
+
+  if (!domain || !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(domain)) {
     throw new Error("Shopify store domain is missing or invalid.");
   }
-  if (!adminAccessToken && (!clientId || !clientSecret)) {
+  if (!clientId || !clientSecret) {
     throw new Error("Shopify Admin API credentials are not configured.");
   }
 
-  return { domain, clientId: clientId ?? "", clientSecret: clientSecret ?? "" };
+  return { domain, clientId, clientSecret };
 }
 
 export async function getShopifyAdminAccessToken(): Promise<string> {
-  const adminAccessToken = process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim();
+  const adminAccessToken = (await runtimeEnv("SHOPIFY_ADMIN_ACCESS_TOKEN"))?.trim();
   if (adminAccessToken) return adminAccessToken;
 
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) {
     return cachedToken.value;
   }
 
-  const { domain, clientId, clientSecret } = getShopifyConfig();
+  const { domain, clientId, clientSecret } = await getShopifyConfig();
   const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
     method: "POST",
     headers: {
@@ -80,9 +94,12 @@ export async function shopifyAdminGraphql<T>(
   query: string,
   variables?: Record<string, unknown>,
 ): Promise<T> {
-  const { domain } = getShopifyConfig();
-  const token = await getShopifyAdminAccessToken();
-  const version = process.env.SHOPIFY_ADMIN_API_VERSION ?? "2026-10";
+  const [{ domain }, token, configuredVersion] = await Promise.all([
+    getShopifyConfig(),
+    getShopifyAdminAccessToken(),
+    runtimeEnv("SHOPIFY_ADMIN_API_VERSION"),
+  ]);
+  const version = configuredVersion ?? "2026-10";
 
   const response = await fetch(
     `https://${domain}/admin/api/${version}/graphql.json`,
@@ -104,7 +121,8 @@ export async function shopifyAdminGraphql<T>(
 
   const payload = (await response.json()) as ShopifyGraphqlResponse<T>;
   if (payload.errors?.length || !payload.data) {
-    throw new Error("Shopify Admin GraphQL returned an error.");
+    const messages = (payload.errors ?? []).map(error => String(error.message ?? "GraphQL error").replace(/[\r\n]+/g, " ").slice(0, 160));
+    throw new Error(`Shopify Admin GraphQL returned an error${messages.length ? `: ${messages.join("; ")}` : " (empty data response)"}.`);
   }
 
   return payload.data;
