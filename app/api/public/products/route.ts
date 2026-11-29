@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
   if (!ids.length) return NextResponse.json({ products: [] }, { headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" } });
   try {
    const data = await shopifyAdminGraphql<AdminWishlistProductsResponse>(ADMIN_WISHLIST_PRODUCTS_QUERY, { ids });
-   const products = data.nodes.filter((product): product is NonNullable<typeof product> => Boolean(product) && product.status === "ACTIVE" && Boolean(product.publishedAt)).map(product => ({
+   const products = data.nodes.filter((product): product is NonNullable<typeof product> => product !== null && product.status === "ACTIVE" && Boolean(product.publishedAt)).map(product => ({
     id: product.id, title: product.title, handle: product.handle,
     imageUrl: product.featuredMedia?.preview?.image?.url ?? null,
     imageAlt: product.featuredMedia?.preview?.image?.altText ?? null,
