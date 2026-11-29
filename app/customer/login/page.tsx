@@ -23,10 +23,6 @@ export default function CustomerLoginPage() {
     if (requested === 'signup' || requested === 'recovery') setMode(requested);
   }, []);
 
-  function callbackUrl(next: string) {
-    return `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
-  }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -38,7 +34,7 @@ export default function CustomerLoginPage() {
 
       if (mode === 'forgot') {
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-          redirectTo: callbackUrl('/customer/login?mode=recovery'),
+          redirectTo: `${window.location.origin}/customer/login?mode=recovery`,
         });
         if (resetError) throw resetError;
         setNotice('If an account exists for this email, a password-reset link has been sent. Check your inbox and spam folder.');
@@ -60,7 +56,7 @@ export default function CustomerLoginPage() {
           password,
           options: {
             data: { full_name: name.trim() },
-            emailRedirectTo: callbackUrl('/customer/account'),
+            emailRedirectTo: `${window.location.origin}/customer/login?next=${encodeURIComponent('/customer/account')}`,
           },
         });
         if (signUpError) throw signUpError;
