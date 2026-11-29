@@ -76,8 +76,18 @@ export async function GET(request: NextRequest) {
     const data = await shopifyAdminGraphql<ProductList>(LIST_QUERY, { first: 40, after: after || null, query: queryParts.join(' ') || null });
     return json({ products: data.products.nodes, pageInfo: data.products.pageInfo });
   } catch (error) {
-    console.error('Admin Shopify product list failed:', error instanceof Error ? error.message : String(error));
-    return json({ error: 'Could not load products from Shopify. Check the Shopify Admin API connection and product read scope.' }, 502);
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('Admin Shopify product list failed:', detail);
+    if (/credentials are not configured|domain is missing or invalid/i.test(detail)) {
+      return json({ error: 'Shopify credentials were not available at runtime. The Worker must expose SHOPIFY_STORE_DOMAIN, SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET as server-side bindings.' }, 503);
+    }
+    if (/token exchange failed \\(401\\)|invalid_client|unauthorized_client/i.test(detail)) {
+      return json({ error: 'Shopify rejected the Admin API app credentials. Verify the Client ID and Client Secret in Cloudflare and confirm the app belongs to this Shopify store organization.' }, 503);
+    }
+    if (/access denied|not authorized|permission|scope|read_products/i.test(detail)) {
+      return json({ error: 'Shopify denied product access. Grant read_products to this app, approve/reinstall the app on the store, and retry.' }, 502);
+    }
+    return json({ error: 'Shopify Admin API product request failed: ' + detail.slice(0, 220) }, 502);
   }
 }
 
