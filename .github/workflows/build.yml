@@ -37,5 +37,5 @@ jobs:
       - name: TypeScript verification
         run: npx tsc --noEmit
 
-      - name: Next.js production build
-        run: npm run build
+      - name: Cloudflare vinext production build
+        run: npx --yes vinext build
