@@ -1,12 +1,13 @@
 import Link from 'next/link';
+import type { Route } from 'next';
 import AdminWorkspace from '@/components/admin/admin-workspace';
 import { createClient } from '@/lib/supabase/server';
 
 const quickActions = [
-  { label: 'Products', detail: 'Manage catalogue and publication', href: '/admin/products' },
-  { label: 'Orders', detail: 'Review orders and fulfilment', href: '/admin/orders' },
-  { label: 'Inventory', detail: 'Review stock availability', href: '/admin/inventory' },
-  { label: 'Customer support', detail: 'Review and resolve tickets', href: '/admin/support' },
+  { label: 'Products', detail: 'Manage catalogue and publication', href: '/admin/products' as Route },
+  { label: 'Orders', detail: 'Review orders and fulfilment', href: '/admin/orders' as Route },
+  { label: 'Inventory', detail: 'Review stock availability', href: '/admin/inventory' as Route },
+  { label: 'Customer support', detail: 'Review and resolve tickets', href: '/admin/support' as Route },
 ];
 
 function MetricCard({ label, value, detail }: { label: string; value: string; detail: string }) {
