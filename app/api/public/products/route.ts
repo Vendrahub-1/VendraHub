@@ -43,7 +43,7 @@ const CUSTOMER_ORDERS_QUERY = `
 `;
 type AdminWishlistProductsResponse = {
  nodes: Array<{
-  id: string; title: string; handle: string;
+  id: string; title: string; handle: string; status: string; publishedAt: string | null;
   featuredMedia: { preview: { image: { url: string; altText: string | null } | null } | null } | null;
  } | null>;
 };
@@ -51,7 +51,7 @@ const ADMIN_WISHLIST_PRODUCTS_QUERY = `
  query VendraHubWishlistProducts($ids: [ID!]!) {
   nodes(ids: $ids) {
    ... on Product {
-    id title handle
+    id title handle status publishedAt
     featuredMedia { ... on MediaImage { preview { image { url altText } } } }
    }
   }
@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
   if (!ids.length) return NextResponse.json({ products: [] }, { headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" } });
   try {
    const data = await shopifyAdminGraphql<AdminWishlistProductsResponse>(ADMIN_WISHLIST_PRODUCTS_QUERY, { ids });
-   const products = data.nodes.filter((product): product is NonNullable<typeof product> => Boolean(product)).map(product => ({
+   const products = data.nodes.filter((product): product is NonNullable<typeof product> => Boolean(product) && product.status === "ACTIVE" && Boolean(product.publishedAt)).map(product => ({
     id: product.id, title: product.title, handle: product.handle,
     imageUrl: product.featuredMedia?.preview?.image?.url ?? null,
     imageAlt: product.featuredMedia?.preview?.image?.altText ?? null,
