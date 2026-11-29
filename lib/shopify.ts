@@ -18,7 +18,7 @@ async function getStorefrontConfig() {
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1'),
   ]);
   const domain = (rawDomain || 'vendrahub-store.myshopify.com').trim().toLowerCase();
-  if (!/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(domain)) {
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error('The configured Shopify store domain is invalid.');
   }
   const tokens: StorefrontTokenCandidate[] = [
