@@ -1,29 +1,22 @@
-import Image from 'next/image';
 import Link from 'next/link';
-import type { Route } from 'next';
-import SignOutButton from '@/components/sign-out-button';
-import PricingCalculator from '@/components/admin/pricing-calculator';
+import AdminWorkspace from '@/components/admin/admin-workspace';
 import { createClient } from '@/lib/supabase/server';
 
-const suppliers = [
-  { name: 'Syncee', method: 'Shopify app authorisation', status: 'Awaiting authorisation', detail: 'Install Syncee from Shopify Admin and complete its merchant-authorised connection.', url: 'https://admin.shopify.com/store/vendrahub-store/apps', docs: 'https://help.syncee.com/en/articles/8886065-how-to-install-syncee-to-your-shopify-store' },
-  { name: 'DSers', method: 'Shopify app authorisation', status: 'Awaiting authorisation', detail: 'Install DSers from Shopify Admin and link the VendraHub store.', url: 'https://admin.shopify.com/store/vendrahub-store/apps', docs: 'https://help.dsers.com/link-shopify-store/' },
-  { name: 'CJdropshipping', method: 'Shopify app or optional direct API', status: process.env.CJ_API_KEY ? 'Credential present · unverified' : 'Not connected', detail: 'A configured key is not proof of a working API connection. Keep all credentials server-side.', url: 'https://www.cjdropshipping.com/my.html#/authorize/API', docs: 'https://developers.cjdropshipping.com/en/api/start/apikey.html' },
+const quickActions = [
+  { label: 'Products', detail: 'Manage catalogue and publication', href: '/admin/products' },
+  { label: 'Orders', detail: 'Review orders and fulfilment', href: '/admin/orders' },
+  { label: 'Inventory', detail: 'Review stock availability', href: '/admin/inventory' },
+  { label: 'Customer support', detail: 'Review and resolve tickets', href: '/admin/support' },
 ];
 
-const nav = [
-  ['Overview', 'overview'], ['Products', 'products'], ['Orders', 'orders'], ['Customers', 'customers'],
-  ['Suppliers', 'suppliers'], ['Inventory', 'inventory'], ['Sales & profit', 'finance'], ['Support', 'support'],
-  ['AI assistant', 'assistant'], ['Staff & access', 'staff'], ['Notifications', 'notifications'],
-  ['Reports', 'reports'], ['Settings', 'settings'],
-] as const;
-
-function Section({ id, title, description, children }: { id: string; title: string; description: string; children: React.ReactNode }) {
-  return <section id={id} className="admin-section"><div className="section-heading"><div><p className="admin-kicker">MANAGEMENT</p><h2>{title}</h2><p>{description}</p></div></div>{children}</section>;
-}
-
-function EmptyState({ title, detail }: { title: string; detail: string }) {
-  return <div className="admin-empty"><span className="empty-mark">—</span><strong>{title}</strong><p>{detail}</p></div>;
+function MetricCard({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return (
+    <article className="metric-card">
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <small>{detail}</small>
+    </article>
+  );
 }
 
 export default async function AdminPage() {
@@ -31,101 +24,111 @@ export default async function AdminPage() {
   const [ticketsResult, auditResult, supplierResult] = await Promise.all([
     supabase.from('support_tickets').select('id', { count: 'exact', head: true }),
     supabase.from('audit_events').select('id', { count: 'exact', head: true }),
-    supabase.from('supplier_connections').select('supplier_code, connection_status').order('supplier_code'),
+    supabase.from('supplier_connections').select('supplier_code', { count: 'exact', head: true }),
   ]);
-  const supplierStatuses = new Map<string, string>((supplierResult.data ?? []).map(item => [item.supplier_code, item.connection_status] as [string, string]));
-  const supplierCount = supplierResult.data?.length ?? 0;
+
+  const ticketCount = ticketsResult.error ? 'Unavailable' : String(ticketsResult.count ?? 0);
+  const auditCount = auditResult.error ? 'Unavailable' : String(auditResult.count ?? 0);
+  const supplierCount = supplierResult.error ? 'Unavailable' : String(supplierResult.count ?? 0);
+
   return (
-    <main className="admin-layout">
-      <aside className="admin-sidebar">
-        <Link href="/" className="admin-brand"><Image src="/vendrahub-icon.svg" alt="" width={44} height={44} priority className="admin-brand-icon" /><span><strong>VendraHub</strong><small>ADMIN CONSOLE</small></span></Link>
-        <div className="sidebar-label">WORKSPACE</div>
-        <nav aria-label="Admin navigation" className="admin-nav">
-          {nav.map(([label, id], index) => <Link key={id} href={(id === 'overview' ? '/admin' : '/admin/' + id) as Route} className={index === 0 ? 'active' : ''}><span className="nav-dot">{String(index + 1).padStart(2, '0')}</span>{label}</Link>)}
-        </nav>
-        <div className="sidebar-bottom"><span className="status-dot" /> Protected owner session <small>Authenticator verification required</small></div>
-      </aside>
-
-      <div className="admin-main">
-        <header className="admin-topbar"><div><span className="topbar-overline">VENDRAHUB / ADMIN</span><strong>Store control center</strong></div><div className="topbar-actions"><Link className="admin-ai-entry" href="/admin/assistant">✦ AI Assistant</Link><span className="preview-chip">OWNER WORKSPACE</span><SignOutButton /><a href="https://admin.shopify.com/store/vendrahub-store" target="_blank" rel="noreferrer">Shopify Admin ↗</a></div></header>
-        <div className="admin-content">
-          <section id="overview" className="admin-welcome"><div><p className="admin-kicker">MORE CHOICE. BETTER LIVING.</p><h1>Good day. <span>Here is your store overview.</span></h1><p>Your administration workspace. Live business figures will appear when authenticated data services are connected.</p></div><div className="welcome-date">VENDRAHUB<br/><strong>ADMINISTRATION</strong></div></section>
-
-          <div className="admin-note"><strong>Security status: owner access protected</strong><p>Your admin console is protected by verified owner sign-in and authenticator-based MFA. Supplier purchases, product imports, live inventory changes, payments and fulfilment remain safely paused until each integration is connected, verified and separately approved.</p></div>
-
-          <nav className="admin-quick-actions" aria-label="Quick management links">
-            <a href="#products"><span>01</span><strong>Products</strong><small>Catalogue & pricing</small><b aria-hidden="true">↗</b></a>
-            <a href="#orders"><span>02</span><strong>Orders</strong><small>Review fulfilment</small><b aria-hidden="true">↗</b></a>
-            <a href="#customers"><span>03</span><strong>Customers</strong><small>Profiles & support</small><b aria-hidden="true">↗</b></a>
-            <a href="#finance"><span>04</span><strong>Sales & profit</strong><small>Pricing tools</small><b aria-hidden="true">↗</b></a>
-          </nav>
-
-          <div className="admin-metrics">
-            {[
-              { label: 'Support requests', value: String(ticketsResult.count ?? 0), note: 'Customer tickets in Supabase' },
-              { label: 'Supplier records', value: String(supplierCount), note: 'Connection state only; not connected' },
-              { label: 'Audit events', value: String(auditResult.count ?? 0), note: 'Recorded privileged events' },
-              { label: 'Live operations', value: 'Paused', note: 'Purchases, imports and payments disabled' },
-            ].map(metric => <article className="metric-card" key={metric.label}><span>{metric.label}</span><strong>{metric.value}</strong><small>{metric.note}</small></article>)}
-          </div>
-
-          <div className="overview-grid">
-            <article className="admin-card"><div className="card-heading"><div><h3>Business activity</h3><p>Sales and order activity will display here</p></div><span className="muted-tag">NO DATA</span></div><EmptyState title="Analytics not connected" detail="Connect authenticated Shopify and reporting services to populate this area." /></article>
-            <article className="admin-card"><div className="card-heading"><div><h3>Launch readiness</h3><p>Current implementation checkpoints</p></div></div><ul className="readiness-list"><li><span>Admin authentication</span><b className="state state-warning">Owner MFA enforced</b></li><li><span>Database and access policies</span><b className="state state-warning">RLS enabled</b></li><li><span>Shopify Admin API</span><b className="state">Not verified</b></li><li><span>Supplier connections</span><b className="state">Pending</b></li><li><span>Live operations</span><b className="state state-paused">Disabled</b></li></ul></article>
-          </div>
-
-          <Section id="products" title="Products" description="Catalogue, variants, pricing, product approval and publication.">
-            <div className="admin-card"><div className="card-heading"><div><h3>Product catalogue</h3><p>Product data is not yet connected to an authenticated admin service.</p></div><span className="muted-tag">READINESS ONLY</span></div><EmptyState title="No admin catalogue loaded" detail="The existing storefront product endpoint is read-only. Product imports and publishing remain disabled pending approval." /></div>
-          </Section>
-
-          <Section id="orders" title="Orders" description="Order review, status, payment reconciliation, returns and fulfilment.">
-            <div className="admin-card"><div className="card-heading"><h3>Order management</h3><span className="state state-paused">Live actions disabled</span></div><EmptyState title="Order management is not connected" detail="Connect a properly authorised Shopify Admin API service before displaying or changing live orders." /></div>
-          </Section>
-
-          <Section id="customers" title="Customers" description="Customer profiles, order history, support context and privacy requests.">
-            <div className="admin-card"><EmptyState title="Customer data is not connected" detail="Customer information will only be available through appropriately scoped, authenticated Shopify access." /></div>
-          </Section>
-
-          <Section id="suppliers" title="Supplier connections" description="Compare suppliers, inspect connection health and review sourcing options.">
-            <div className="supplier-grid">{suppliers.map(s => { const code = s.name === 'CJdropshipping' ? 'cjdropshipping' : s.name.toLowerCase(); const currentStatus = supplierStatuses.get(code) ?? 'not_connected'; return <article className="admin-card supplier-card" key={s.name}><div className="supplier-title"><div><h3>{s.name}</h3><small>{s.method}</small></div><span className="state">{currentStatus.replaceAll('_', ' ')}</span></div><p>{s.detail}</p><div className="supplier-links"><a href={s.url} target="_blank" rel="noreferrer">Open connection page ↗</a><a href={s.docs} target="_blank" rel="noreferrer">Official guide ↗</a></div></article>; })}</div>
-            <div className="admin-note"><strong>Supplier operating policy</strong><p>Compare all three before selecting a primary supplier. Product imports, paid plans, supplier purchases, live stock changes and supplier order submission remain disabled until separately approved.</p></div>
-          </Section>
-
-          <Section id="inventory" title="Inventory & fulfilment" description="Supplier stock, SKU mapping, delivery estimates and shipment tracking.">
-            <div className="admin-card"><EmptyState title="Inventory synchronisation is not active" detail="No live stock changes or automatic fulfilment are enabled. Supplier data must be verified before use." /></div>
-          </Section>
-
-          <Section id="finance" title="Sales & profit" description="Revenue, supplier costs, shipping, fees, refunds and currency reporting.">
-            <PricingCalculator />
-          </Section>
-
-          <Section id="support" title="Customer support" description="Enquiries, returns, complaints, ticket ownership and resolution history.">
-            <div className="admin-card"><EmptyState title="Support inbox not connected" detail="A support channel and ticket storage service are required before customer conversations can appear here." /></div>
-          </Section>
-
-          <Section id="assistant" title="AI operations assistant" description="Research, compare, explain and prepare actions for administrator review.">
-            <div className="admin-card"><div className="card-heading"><h3>AI assistance policy</h3><span className="state state-paused">Approval required</span></div><ul className="feature-list"><li>Supplier comparison and sourcing summaries</li><li>Draft product descriptions and catalogue recommendations</li><li>Sales explanations and operational anomaly summaries</li><li>Prepare changes for human review</li></ul><p className="admin-footnote">AI does not independently import products, purchase subscriptions, place supplier orders, change live inventory or issue refunds.</p></div>
-          </Section>
-
-          <Section id="staff" title="Staff & access" description="Administrator identity, staff roles, permissions and audit history.">
-            <div className="admin-card"><EmptyState title="Owner access protected" detail="Owner access is checked server-side; verified email and AAL2 MFA are required. Staff roles remain disabled until explicitly configured." /></div>
-          </Section>
-
-          <Section id="notifications" title="Notifications" description="Order events, supplier errors, stock alerts, payment events and security notices.">
-            <div className="admin-card"><EmptyState title="Notification services not connected" detail="Notifications require verified event sources, delivery configuration and retry handling." /></div>
-          </Section>
-
-          <Section id="reports" title="Reports & analytics" description="Sales by period, country, product, supplier, returns and fulfilment performance.">
-            <div className="admin-card"><EmptyState title="No verified reports available" detail="Reporting will be enabled after data ingestion, currency handling and reconciliation are implemented." /></div>
-          </Section>
-
-          <Section id="settings" title="Settings & system health" description="Store configuration, integration settings, security and operational diagnostics.">
-            <div className="settings-grid"><article className="admin-card"><h3>Store configuration</h3><p>Store domain</p><strong>vendrahub-store.myshopify.com</strong><p>Reporting base currency</p><strong>NGN · subject to Shopify configuration verification</strong></article><article className="admin-card"><h3>Security controls</h3><ul className="feature-list"><li>Keep API secrets server-side only</li><li>Enforce admin authentication before production</li><li>Use least-privilege API scopes</li><li>Log privileged actions</li><li>Back up data and test restoration</li></ul></article></div>
-          </Section>
-
-          <footer className="admin-footer"><span>VendraHub · Admin workspace</span><span>Black · White · Gold</span></footer>
+    <AdminWorkspace active="overview" title="Store control center">
+      <section className="admin-welcome">
+        <div>
+          <p className="admin-kicker">MORE CHOICE. BETTER LIVING.</p>
+          <h1>Store overview</h1>
+          <p>Monitor VendraHub operations, review connected data and manage your store from one protected workspace.</p>
         </div>
+        <span className="preview-chip">OWNER WORKSPACE</span>
+      </section>
+
+      <section className="admin-note" aria-label="Operational safety notice">
+        <strong>Live operations are paused</strong>
+        <p>Payments, checkout, supplier purchasing, product imports, live inventory changes and fulfilment automation remain disabled until each integration is verified and separately approved.</p>
+      </section>
+
+      <section className="admin-quick-actions" aria-label="Quick management links">
+        {quickActions.map((action, index) => (
+          <Link key={action.href} href={action.href}>
+            <span>{String(index + 1).padStart(2, '0')}</span>
+            <strong>{action.label}</strong>
+            <small>{action.detail}</small>
+            <b aria-hidden="true">↗</b>
+          </Link>
+        ))}
+      </section>
+
+      <section aria-labelledby="admin-overview-metrics">
+        <div className="section-heading">
+          <p className="admin-kicker">CURRENT WORKSPACE</p>
+          <h2 id="admin-overview-metrics">Operational snapshot</h2>
+          <p>Counts are read from the connected Supabase session. Unavailable means the query could not be verified.</p>
+        </div>
+        <div className="admin-metrics">
+          <MetricCard label="Support tickets" value={ticketCount} detail="Tickets recorded in Supabase" />
+          <MetricCard label="Audit events" value={auditCount} detail="Privileged activity records" />
+          <MetricCard label="Supplier records" value={supplierCount} detail="Connection records, not proof of a live supplier connection" />
+          <MetricCard label="Live operations" value="Paused" detail="Payments and automation remain disabled" />
+        </div>
+      </section>
+
+      <div className="overview-grid">
+        <section className="admin-card" aria-labelledby="business-activity-title">
+          <div className="card-heading">
+            <div>
+              <h3 id="business-activity-title">Business activity</h3>
+              <p>Verified sales and order analytics</p>
+            </div>
+            <span className="muted-tag">NOT CONNECTED</span>
+          </div>
+          <div className="admin-empty">
+            <span className="empty-mark" aria-hidden="true">—</span>
+            <strong>No verified analytics yet</strong>
+            <p>Sales charts and revenue totals will appear when the reporting source is connected and reconciled. No sample figures are shown here.</p>
+            <Link className="admin-products-secondary" href="/admin/reports">Open reports</Link>
+          </div>
+        </section>
+
+        <section className="admin-card" aria-labelledby="launch-readiness-title">
+          <div className="card-heading">
+            <div>
+              <h3 id="launch-readiness-title">Platform readiness</h3>
+              <p>Current operational checkpoints</p>
+            </div>
+          </div>
+          <ul className="readiness-list">
+            <li><span>Owner authentication</span><b className="state state-warning">Protected</b></li>
+            <li><span>Authenticator MFA</span><b className="state state-warning">Required</b></li>
+            <li><span>Shopify data access</span><b className="state">Verify per feature</b></li>
+            <li><span>Supplier connections</span><b className="state">Not verified</b></li>
+            <li><span>Payments and automation</span><b className="state state-paused">Paused</b></li>
+          </ul>
+          <Link className="admin-products-secondary" href="/admin/settings">Review settings and health</Link>
+        </section>
       </div>
-    </main>
+
+      <section className="admin-card" aria-labelledby="admin-next-steps-title">
+        <div className="card-heading">
+          <div>
+            <h3 id="admin-next-steps-title">Admin workspace shortcuts</h3>
+            <p>Go directly to the tools available in this build.</p>
+          </div>
+        </div>
+        <div className="supplier-links">
+          <Link href="/admin/customers">Customers</Link>
+          <Link href="/admin/suppliers">Suppliers</Link>
+          <Link href="/admin/assistant">AI assistant</Link>
+          <Link href="/admin/staff">Staff and access</Link>
+          <Link href="/admin/notifications">Notifications</Link>
+          <Link href="/admin/reports">Reports</Link>
+          <Link href="/admin/settings">Settings</Link>
+        </div>
+      </section>
+
+      <footer className="admin-footer">
+        <span>VendraHub · Admin workspace</span>
+        <span>Protected owner access · Black, white and gold</span>
+      </footer>
+    </AdminWorkspace>
   );
 }
