@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createClient } from '@/lib/supabase/client';
 
 type WishlistContextValue = { savedIds: string[]; ready: boolean; toggle: (productId: string) => Promise<void> };
 const WishlistContext = createContext<WishlistContextValue | null>(null);
@@ -11,12 +12,34 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/customer/wishlist', { cache: 'no-store' })
-      .then(async response => { if (!response.ok) return null; return response.json(); })
-      .then(data => { if (active && data) setSavedIds((data.items ?? []).map((item: { shopify_product_gid: string }) => item.shopify_product_gid)); })
-      .catch(() => {})
-      .finally(() => { if (active) setReady(true); });
-    return () => { active = false; };
+    const supabase = createClient();
+
+    async function refresh() {
+      try {
+        const response = await fetch('/api/customer/wishlist', { cache: 'no-store' });
+        if (response.status === 401) {
+          if (active) setSavedIds([]);
+          return;
+        }
+        if (!response.ok) throw new Error('Could not refresh wishlist.');
+        const data = await response.json();
+        if (active) setSavedIds((data.items ?? []).map((item: { shopify_product_gid: string }) => item.shopify_product_gid));
+      } catch {
+        // Keep the current in-memory list if the network is temporarily unavailable.
+      } finally {
+        if (active) setReady(true);
+      }
+    }
+
+    void refresh();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED') void refresh();
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   async function toggle(productId: string) {
@@ -26,8 +49,10 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
       : await fetch('/api/customer/wishlist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ shopify_product_gid: productId }) });
     const data = await response.json();
     if (!response.ok) {
-      if (response.status === 401 && typeof window !== 'undefined') { window.location.assign('/customer/login?next=' + encodeURIComponent(window.location.pathname)); return; }
-      throw new Error(data.error || 'Could not update your wishlist.');
+      if (response.status === 401 && typeof window !== 'undefined') {
+        window.location.assign('/customer/login?next=' + encodeURIComponent(window.location.pathname));
+      }
+      throw new Error(data.error || (response.status === 401 ? 'Sign in to save products.' : 'Could not update your wishlist.'));
     }
     setSavedIds(current => saved ? current.filter(id => id !== productId) : [...current, productId]);
   }
