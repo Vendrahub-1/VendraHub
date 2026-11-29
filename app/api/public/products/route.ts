@@ -41,6 +41,22 @@ const CUSTOMER_ORDERS_QUERY = `
     }
   }
 `;
+type AdminWishlistProductsResponse = {
+ nodes: Array<{
+  id: string; title: string; handle: string; status: string; publishedAt: string | null;
+  featuredMedia: { preview: { image: { url: string; altText: string | null } | null } | null } | null;
+ } | null>;
+};
+const ADMIN_WISHLIST_PRODUCTS_QUERY = `
+ query VendraHubWishlistProducts($ids: [ID!]!) {
+  nodes(ids: $ids) {
+   ... on Product {
+    id title handle status publishedAt
+    featuredMedia { ... on MediaImage { preview { image { url altText } } } }
+   }
+  }
+ }`;
+
 async function runtimeEnv(name: string): Promise<string | undefined> {
  try {
   const { env } = await import("cloudflare:workers");
@@ -60,6 +76,23 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ error: "Not found." }, { status: 404 });
  }
  const url = new URL(request.url);
+ const requestedIds = url.searchParams.get("ids");
+ if (requestedIds) {
+  const ids = [...new Set(requestedIds.split(",").filter(id => /^gid:\/\/shopify\/Product\/\d+$/.test(id)))].slice(0, 50);
+  if (!ids.length) return NextResponse.json({ products: [] }, { headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" } });
+  try {
+   const data = await shopifyAdminGraphql<AdminWishlistProductsResponse>(ADMIN_WISHLIST_PRODUCTS_QUERY, { ids });
+   const products = data.nodes.filter((product): product is NonNullable<typeof product> => product !== null && product.status === "ACTIVE" && Boolean(product.publishedAt)).map(product => ({
+    id: product.id, title: product.title, handle: product.handle,
+    imageUrl: product.featuredMedia?.preview?.image?.url ?? null,
+    imageAlt: product.featuredMedia?.preview?.image?.altText ?? null,
+   }));
+   return NextResponse.json({ products }, { headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" } });
+  } catch (error) {
+   console.error("Public Shopify wishlist lookup failed:", error instanceof Error ? error.message : String(error));
+   return NextResponse.json({ error: "Could not load saved product details." }, { status: 502 });
+  }
+ }
  if (url.searchParams.get("resource") === "customer-orders") {
   const authorization = request.headers.get("authorization") ?? "";
   const accessToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
@@ -94,9 +127,11 @@ export async function GET(request: NextRequest) {
   }
  }
  const requestedLimit = Number(url.searchParams.get("limit") ?? 20);
- const limit = Math.min(Math.max(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 20, 1), 20);
+ const handle = (url.searchParams.get("handle") ?? "").trim().toLowerCase();
+ const limit = handle ? 1 : Math.min(Math.max(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 20, 1), 20);
  const search = (url.searchParams.get("q") ?? "").slice(0, 100).replace(/[^\p{L}\p{N}\s-]/gu, " ").trim();
- const query = ["status:active", search ? `title:*${search}*` : null].filter(Boolean).join(" ");
+ const safeHandle = /^[a-z0-9][a-z0-9-]*$/.test(handle) ? handle : "";
+ const query = ["status:active", safeHandle ? `handle:${safeHandle}` : search ? `title:*${search}*` : null].filter(Boolean).join(" ");
  try {
   const data = await shopifyAdminGraphql<AdminProductsResponse>(PUBLIC_PRODUCTS_QUERY, { first: limit, query });
   const products = data.products.nodes.filter(product => Boolean(product.publishedAt)).map(product => {

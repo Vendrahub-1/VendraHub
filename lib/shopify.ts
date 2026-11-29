@@ -31,11 +31,12 @@ async function getStorefrontConfig() {
   return { domain, apiVersion: apiVersion || '2026-10', tokens };
 }
 
-export async function hasShopifyStorefrontConfig(): Promise<boolean> {
+export async function hasShopifyCatalogConfig(): Promise<boolean> {
   try {
-    return (await getStorefrontConfig()).tokens.length > 0;
+    const config = await getStorefrontConfig();
+    return config.tokens.length > 0 || Boolean((await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev');
   } catch {
-    return false;
+    return Boolean((await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev');
   }
 }
 
@@ -79,12 +80,11 @@ function escapeShopifySearchQuery(value: string): string {
 }
 
 export class ShopifyConfigurationError extends Error {
-  constructor() { super('Shopify Storefront API is not configured.'); this.name = 'ShopifyConfigurationError'; }
+  constructor() { super('Shopify catalog integration is not configured.'); this.name = 'ShopifyConfigurationError'; }
 }
 
 export async function searchShopifyProducts(search = '', limit = 20): Promise<StorefrontProduct[]> {
   const config = await getStorefrontConfig();
-  if (config.tokens.length === 0) throw new ShopifyConfigurationError();
   const boundedLimit = Math.min(Math.max(Math.floor(limit), 1), 20);
   const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
   let lastAuthStatus: number | null = null;
@@ -160,7 +160,6 @@ export async function getShopifyProductByHandle(handle: string): Promise<Storefr
   const safeHandle = handle.trim().slice(0, 255);
   if (!/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(safeHandle)) return null;
   const config = await getStorefrontConfig();
-  if (config.tokens.length === 0) throw new ShopifyConfigurationError();
 
   const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
   let lastAuthStatus: number | null = null;
@@ -215,7 +214,13 @@ export async function getShopifyProductByHandle(handle: string): Promise<Storefr
     };
   }
 
-  throw new Error(`Shopify rejected all configured Storefront API tokens (${lastAuthStatus ?? 'unknown'}).`);
+  const adminApiOrigin = (await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev';
+  const adminCatalogUrl = new URL('/api/public/products', adminApiOrigin);
+  adminCatalogUrl.searchParams.set('handle', safeHandle);
+  const adminResponse = await fetch(adminCatalogUrl, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+  if (!adminResponse.ok) throw new Error(`Shopify product lookup failed through Storefront API (${lastAuthStatus ?? 'not configured'}) and Admin catalog fallback (${adminResponse.status}).`);
+  const adminPayload = await adminResponse.json() as { products?: StorefrontProduct[] };
+  return adminPayload.products?.[0] ?? null;
 }
 
 export type ShopifyWishlistProduct = {
@@ -251,7 +256,6 @@ export async function getShopifyProductsByIds(ids: string[]): Promise<ShopifyWis
   const safeIds = [...new Set(ids)].filter(id => /^gid:\/\/shopify\/Product\/\d+$/.test(id)).slice(0, 50);
   if (!safeIds.length) return [];
   const config = await getStorefrontConfig();
-  if (!config.tokens.length) throw new ShopifyConfigurationError();
   const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
   let lastAuthStatus: number | null = null;
 
@@ -286,5 +290,11 @@ export async function getShopifyProductsByIds(ids: string[]): Promise<ShopifyWis
     }));
   }
 
-  throw new Error(`Shopify rejected all configured Storefront API tokens (${lastAuthStatus ?? 'unknown'}).`);
+  const adminApiOrigin = (await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev';
+  const adminCatalogUrl = new URL('/api/public/products', adminApiOrigin);
+  adminCatalogUrl.searchParams.set('ids', safeIds.join(','));
+  const adminResponse = await fetch(adminCatalogUrl, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+  if (!adminResponse.ok) throw new Error(`Shopify wishlist lookup failed through Storefront API (${lastAuthStatus ?? 'not configured'}) and Admin catalog fallback (${adminResponse.status}).`);
+  const adminPayload = await adminResponse.json() as { products?: ShopifyWishlistProduct[] };
+  return adminPayload.products ?? [];
 }
