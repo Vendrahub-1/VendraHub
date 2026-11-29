@@ -21,7 +21,6 @@ const config: Record<Section, {
     columns: [
       { key: 'name', label: 'Order' },
       { key: 'createdAt', label: 'Placed' },
-      { key: 'customerName', label: 'Customer' },
       { key: 'total', label: 'Total' },
       { key: 'displayFinancialStatus', label: 'Payment' },
       { key: 'displayFulfillmentStatus', label: 'Fulfilment' },
@@ -121,7 +120,6 @@ export default function OperationsManager({ section }: { section: Section }) {
       if (section === 'orders') {
         items = items.map(item => ({
           ...item,
-          customerName: (item.customer as { displayName?: string } | null)?.displayName ?? '—',
           total:
             (item.totalPriceSet as { shopMoney?: { amount?: string; currencyCode?: string } })?.shopMoney?.amount +
             ' ' +
