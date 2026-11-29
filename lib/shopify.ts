@@ -217,3 +217,74 @@ export async function getShopifyProductByHandle(handle: string): Promise<Storefr
 
   throw new Error(`Shopify rejected all configured Storefront API tokens (${lastAuthStatus ?? 'unknown'}).`);
 }
+
+export type ShopifyWishlistProduct = {
+  id: string;
+  title: string;
+  handle: string;
+  imageUrl: string | null;
+  imageAlt: string | null;
+};
+
+type ShopifyWishlistProductsResponse = {
+  data?: { nodes?: Array<{
+    id: string;
+    title: string;
+    handle: string;
+    featuredImage: { url: string; altText: string | null } | null;
+  } | null> };
+  errors?: Array<{ message?: string }>;
+};
+
+const WISHLIST_PRODUCTS_QUERY = `
+  query VendraHubWishlistProducts($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Product {
+        id title handle
+        featuredImage { url altText }
+      }
+    }
+  }
+`;
+
+export async function getShopifyProductsByIds(ids: string[]): Promise<ShopifyWishlistProduct[]> {
+  const safeIds = [...new Set(ids)].filter(id => /^gid:\/\/shopify\/Product\/\d+$/.test(id)).slice(0, 50);
+  if (!safeIds.length) return [];
+  const config = await getStorefrontConfig();
+  if (!config.tokens.length) throw new ShopifyConfigurationError();
+  const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
+  let lastAuthStatus: number | null = null;
+
+  for (const candidate of config.tokens) {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [candidate.header]: candidate.token },
+      body: JSON.stringify({ query: WISHLIST_PRODUCTS_QUERY, variables: { ids: safeIds } }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 401 || response.status === 403) {
+      lastAuthStatus = response.status;
+      continue;
+    }
+    if (!response.ok) throw new Error(`Shopify wishlist lookup failed (${response.status}).`);
+    const payload = await response.json() as ShopifyWishlistProductsResponse;
+    if (payload.errors?.length) {
+      if (payload.errors.some(item => /access denied|unauthorized|forbidden/i.test(item.message ?? ''))) {
+        lastAuthStatus = 403;
+        continue;
+      }
+      throw new Error('Shopify returned a wishlist product lookup error.');
+    }
+    if (!payload.data?.nodes) throw new Error('Shopify returned an incomplete wishlist product response.');
+    return payload.data.nodes.filter((product): product is NonNullable<typeof product> => Boolean(product)).map(product => ({
+      id: product.id,
+      title: product.title,
+      handle: product.handle,
+      imageUrl: product.featuredImage?.url ?? null,
+      imageAlt: product.featuredImage?.altText ?? null,
+    }));
+  }
+
+  throw new Error(`Shopify rejected all configured Storefront API tokens (${lastAuthStatus ?? 'unknown'}).`);
+}
