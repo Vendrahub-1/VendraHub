@@ -85,6 +85,7 @@ function statusLabel(status: string) {
 
 function inventoryState(row: Row) {
   if (row.tracked !== true) return { label: 'Not tracked', className: 'state' };
+  if (row.available === null || row.available === undefined || row.available === '') return { label: 'Unknown', className: 'state' };
   const quantity = Number(row.available);
   if (!Number.isFinite(quantity)) return { label: 'Unknown', className: 'state' };
   if (quantity <= 0) return { label: 'Out of stock', className: 'state state-paused' };
