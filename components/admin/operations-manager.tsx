@@ -89,7 +89,7 @@ function inventoryState(row: Row) {
   const quantity = Number(row.available);
   if (!Number.isFinite(quantity)) return { label: 'Unknown', className: 'state' };
   if (quantity <= 0) return { label: 'Out of stock', className: 'state state-paused' };
-  return { label: 'In stock', className: 'state state-warning' };
+  return { label: 'In stock', className: 'state' };
 }
 
 function formatDate(input: unknown) {
@@ -193,6 +193,17 @@ export default function OperationsManager({ section }: { section: Section }) {
       return true;
     });
   }, [cfg.columns, inventoryFilter, query, rows, section, supportFilter]);
+
+  useEffect(() => {
+    if (section !== 'support') return;
+    if (filtered.length === 0) {
+      if (selectedTicketId) setSelectedTicketId('');
+      return;
+    }
+    if (!filtered.some(row => String(row.id) === selectedTicketId)) {
+      setSelectedTicketId(String(filtered[0].id ?? ''));
+    }
+  }, [filtered, section, selectedTicketId]);
 
   const selectedTicket = section === 'support'
     ? rows.find(row => String(row.id) === selectedTicketId)
