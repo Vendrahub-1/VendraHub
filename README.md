@@ -89,3 +89,12 @@ The GitHub Actions workflow `.github/workflows/build.yml` runs the vinext compat
 ## Android packaging
 
 The repository includes Capacitor configuration for Android packaging. APK generation needs Android Studio, Android SDK, Java/Gradle, and for release APKs, a signing keystore. No signed APK is included in this repository.
+
+
+## Admin UI scope
+
+- **Inventory:** reads Shopify variant quantities and tracking state. Reorder thresholds, location-level stock and inventory write actions are not implemented in this screen.
+- **Customer support:** reads support tickets from Supabase. Ticket status changes use the protected owner endpoint and are audited. Customer replies and staff assignment are not available yet.
+- **Settings:** provides a review-only view of store identity, preferences, security and operational controls. Preferences cannot be saved until a settings store and audited update endpoint are implemented.
+
+These screens do not enable checkout, payments, supplier purchasing, product imports, fulfilment automation or live inventory changes.
