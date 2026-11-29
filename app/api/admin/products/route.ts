@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
     if (/credentials are not configured|domain is missing or invalid/i.test(detail)) {
       return json({ error: 'Shopify credentials were not available at runtime. The Worker must expose SHOPIFY_STORE_DOMAIN, SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET as server-side bindings.' }, 503);
     }
-    if (/token exchange failed \\(401\\)|invalid_client|unauthorized_client/i.test(detail)) {
+    if (/token exchange failed.*401|invalid_client|unauthorized_client/i.test(detail)) {
       return json({ error: 'Shopify rejected the Admin API app credentials. Verify the Client ID and Client Secret in Cloudflare and confirm the app belongs to this Shopify store organization.' }, 503);
     }
     if (/access denied|not authorized|permission|scope|read_products/i.test(detail)) {
