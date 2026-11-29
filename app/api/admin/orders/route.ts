@@ -25,7 +25,10 @@ export async function GET() {
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error('Admin orders lookup failed:', detail);
+    if (/credentials are not configured|domain is missing or invalid/i.test(detail)) return json({ error: 'Shopify Admin API credentials are missing from this Cloudflare environment. Configure SHOPIFY_STORE_DOMAIN, SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET as server-side secrets.' }, 503);
+    if (/token exchange failed \(401\)|invalid_client|unauthorized_client/i.test(detail)) return json({ error: 'Shopify rejected the Admin API app credentials. Verify the Client ID and Client Secret, then reauthorize the app.' }, 503);
     if (/access denied|not authorized|permission|scope/i.test(detail)) return json({ error: 'Shopify denied order access. Confirm read_orders is granted to the same app credentials used by this deployment and that the app has been reauthorized.' }, 502);
-    return json({ error: 'Shopify could not return the order list. Check the Admin API connection and retry.' }, 502);
+    if (/protected customer data|customer data/i.test(detail)) return json({ error: 'Shopify requires protected customer-data approval for the requested fields. This order list does not request customer names, emails, phone numbers or addresses; review the Shopify app approval and field access.' }, 502);
+    return json({ error: 'Shopify Admin API request failed: ' + detail.slice(0, 220) }, 502);
   }
 }
