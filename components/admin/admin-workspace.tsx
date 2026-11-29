@@ -53,5 +53,8 @@ export default function AdminWorkspace({ active, title, children }: { active: st
       <div className="admin-topbar-title"><button type="button" className="admin-menu-trigger" onClick={() => { setAiOpen(false); setMenuOpen(true); }} aria-expanded={menuOpen} aria-controls="admin-navigation-drawer" aria-label="Open sidebar menu"><span aria-hidden="true">☰</span><span>Menu</span></button><div><span className="topbar-overline">VENDRAHUB / ADMIN</span><strong>{title}</strong></div></div>
       <div className="topbar-actions">{isDashboard && <><Link className="admin-notification-entry" href="/admin/notifications" aria-label="Open notifications"><span aria-hidden="true">🔔</span><span>Notifications</span></Link><button type="button" className="admin-ai-entry" onClick={() => { setMenuOpen(false); setAiOpen(true); }} aria-expanded={aiOpen}>✦ AI Assistant</button></>}<AdminPwaControls />{isDashboard && <span className="preview-chip">OWNER WORKSPACE</span>}<SignOutButton /><a href="https://admin.shopify.com/store/vendrahub-store" target="_blank" rel="noreferrer">Shopify Admin ↗</a></div>
     </header><div className="admin-content">{children}</div></div>
+    <nav className="admin-bottom-nav" aria-label="Main admin navigation">
+      {primarySections.map((item) => <Link key={item.id} href={item.href as Route} className={active === item.id ? "active" : ""} aria-current={active === item.id ? "page" : undefined}><span className="admin-bottom-nav-icon" aria-hidden="true">{item.id === "overview" ? "⌂" : item.id === "orders" ? "▤" : "◇"}</span><span>{item.label}</span></Link>)}
+    </nav>
   </main>;
 }
