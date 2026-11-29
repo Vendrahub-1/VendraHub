@@ -1,12 +1,43 @@
-const SHOPIFY_DOMAIN = process.env.SHOPIFY_STORE_DOMAIN ?? 'vendrahub-store.myshopify.com';
-const SHOPIFY_API_VERSION = process.env.SHOPIFY_STOREFRONT_API_VERSION ?? '2026-10';
-const SHOPIFY_TOKEN_CANDIDATES = [
-  { token: process.env.SHOPIFY_STOREFRONT_PUBLIC_TOKEN, header: 'X-Shopify-Storefront-Access-Token' },
-  { token: process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN, header: 'Shopify-Storefront-Private-Token' },
-  { token: process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1, header: 'Shopify-Storefront-Private-Token' },
-  { token: process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN, header: 'X-Shopify-Storefront-Access-Token' },
-  { token: process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1, header: 'X-Shopify-Storefront-Access-Token' },
-].filter((candidate): candidate is { token: string; header: string } => Boolean(candidate.token));
+type StorefrontTokenCandidate = { token: string; header: string };
+
+async function runtimeEnv(name: string): Promise<string | undefined> {
+  try {
+    const { env } = await import('cloudflare:workers');
+    return (env as unknown as Record<string, string | undefined>)[name];
+  } catch {
+    return process.env[name];
+  }
+}
+
+async function getStorefrontConfig() {
+  const [rawDomain, apiVersion, publicToken, privateToken, privateToken1] = await Promise.all([
+    runtimeEnv('SHOPIFY_STORE_DOMAIN'),
+    runtimeEnv('SHOPIFY_STOREFRONT_API_VERSION'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PUBLIC_TOKEN'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1'),
+  ]);
+  const domain = (rawDomain || 'vendrahub-store.myshopify.com').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
+    throw new Error('The configured Shopify store domain is invalid.');
+  }
+  const tokens: StorefrontTokenCandidate[] = [
+    { token: publicToken ?? '', header: 'X-Shopify-Storefront-Access-Token' },
+    { token: privateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
+    { token: privateToken1 ?? '', header: 'Shopify-Storefront-Private-Token' },
+    { token: privateToken ?? '', header: 'X-Shopify-Storefront-Access-Token' },
+    { token: privateToken1 ?? '', header: 'X-Shopify-Storefront-Access-Token' },
+  ].filter(candidate => Boolean(candidate.token));
+  return { domain, apiVersion: apiVersion || '2026-10', tokens };
+}
+
+export async function hasShopifyStorefrontConfig(): Promise<boolean> {
+  try {
+    return (await getStorefrontConfig()).tokens.length > 0;
+  } catch {
+    return false;
+  }
+}
 
 export type StorefrontVariant = {
   id: string; title: string; availableForSale: boolean; price: string; currencyCode: string;
@@ -52,12 +83,13 @@ export class ShopifyConfigurationError extends Error {
 }
 
 export async function searchShopifyProducts(search = '', limit = 20): Promise<StorefrontProduct[]> {
-  if (SHOPIFY_TOKEN_CANDIDATES.length === 0) throw new ShopifyConfigurationError();
+  const config = await getStorefrontConfig();
+  if (config.tokens.length === 0) throw new ShopifyConfigurationError();
   const boundedLimit = Math.min(Math.max(Math.floor(limit), 1), 20);
-  const endpoint = `https://${SHOPIFY_DOMAIN}/api/${SHOPIFY_API_VERSION}/graphql.json`;
+  const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
   let lastAuthStatus: number | null = null;
 
-  for (const candidate of SHOPIFY_TOKEN_CANDIDATES) {
+  for (const candidate of config.tokens) {
     const response = await fetch(endpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json', [candidate.header]: candidate.token },
       body: JSON.stringify({ query: PRODUCTS_QUERY, variables: { first: boundedLimit, query: search.trim() ? escapeShopifySearchQuery(search.trim().slice(0, 100)) : null } }),
@@ -88,7 +120,7 @@ export async function searchShopifyProducts(search = '', limit = 20): Promise<St
     });
   }
 
-  const adminApiOrigin = process.env.VENDRAHUB_ADMIN_API_URL ?? 'https://vendrahub.vendrahub.workers.dev';
+  const adminApiOrigin = (await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev';
   const adminCatalogUrl = new URL('/api/public/products', adminApiOrigin);
   adminCatalogUrl.searchParams.set('limit', String(boundedLimit));
   if (search.trim()) adminCatalogUrl.searchParams.set('q', search.trim().slice(0, 100));
@@ -127,12 +159,13 @@ const PRODUCT_BY_HANDLE_QUERY = `
 export async function getShopifyProductByHandle(handle: string): Promise<StorefrontProduct | null> {
   const safeHandle = handle.trim().slice(0, 255);
   if (!/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(safeHandle)) return null;
-  if (SHOPIFY_TOKEN_CANDIDATES.length === 0) throw new ShopifyConfigurationError();
+  const config = await getStorefrontConfig();
+  if (config.tokens.length === 0) throw new ShopifyConfigurationError();
 
-  const endpoint = `https://${SHOPIFY_DOMAIN}/api/${SHOPIFY_API_VERSION}/graphql.json`;
+  const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
   let lastAuthStatus: number | null = null;
 
-  for (const candidate of SHOPIFY_TOKEN_CANDIDATES) {
+  for (const candidate of config.tokens) {
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', [candidate.header]: candidate.token },
@@ -180,6 +213,77 @@ export async function getShopifyProductByHandle(handle: string): Promise<Storefr
       variantId: firstAvailable?.id ?? null,
       variants,
     };
+  }
+
+  throw new Error(`Shopify rejected all configured Storefront API tokens (${lastAuthStatus ?? 'unknown'}).`);
+}
+
+export type ShopifyWishlistProduct = {
+  id: string;
+  title: string;
+  handle: string;
+  imageUrl: string | null;
+  imageAlt: string | null;
+};
+
+type ShopifyWishlistProductsResponse = {
+  data?: { nodes?: Array<{
+    id: string;
+    title: string;
+    handle: string;
+    featuredImage: { url: string; altText: string | null } | null;
+  } | null> };
+  errors?: Array<{ message?: string }>;
+};
+
+const WISHLIST_PRODUCTS_QUERY = `
+  query VendraHubWishlistProducts($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Product {
+        id title handle
+        featuredImage { url altText }
+      }
+    }
+  }
+`;
+
+export async function getShopifyProductsByIds(ids: string[]): Promise<ShopifyWishlistProduct[]> {
+  const safeIds = [...new Set(ids)].filter(id => /^gid:\/\/shopify\/Product\/\d+$/.test(id)).slice(0, 50);
+  if (!safeIds.length) return [];
+  const config = await getStorefrontConfig();
+  if (!config.tokens.length) throw new ShopifyConfigurationError();
+  const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
+  let lastAuthStatus: number | null = null;
+
+  for (const candidate of config.tokens) {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [candidate.header]: candidate.token },
+      body: JSON.stringify({ query: WISHLIST_PRODUCTS_QUERY, variables: { ids: safeIds } }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 401 || response.status === 403) {
+      lastAuthStatus = response.status;
+      continue;
+    }
+    if (!response.ok) throw new Error(`Shopify wishlist lookup failed (${response.status}).`);
+    const payload = await response.json() as ShopifyWishlistProductsResponse;
+    if (payload.errors?.length) {
+      if (payload.errors.some(item => /access denied|unauthorized|forbidden/i.test(item.message ?? ''))) {
+        lastAuthStatus = 403;
+        continue;
+      }
+      throw new Error('Shopify returned a wishlist product lookup error.');
+    }
+    if (!payload.data?.nodes) throw new Error('Shopify returned an incomplete wishlist product response.');
+    return payload.data.nodes.filter((product): product is NonNullable<typeof product> => Boolean(product)).map(product => ({
+      id: product.id,
+      title: product.title,
+      handle: product.handle,
+      imageUrl: product.featuredImage?.url ?? null,
+      imageAlt: product.featuredImage?.altText ?? null,
+    }));
   }
 
   throw new Error(`Shopify rejected all configured Storefront API tokens (${lastAuthStatus ?? 'unknown'}).`);

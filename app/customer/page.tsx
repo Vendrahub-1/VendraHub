@@ -6,7 +6,7 @@ import WishlistButton from '@/components/storefront/wishlist-button';
 import CustomerBottomNav from '@/components/storefront/customer-bottom-nav';
 import CustomerSidebar from '@/components/storefront/customer-sidebar';
 import CustomerHomeNotifications from '@/components/storefront/customer-home-notifications';
-import { searchShopifyProducts, ShopifyConfigurationError } from '@/lib/shopify';
+import { hasShopifyStorefrontConfig, searchShopifyProducts, ShopifyConfigurationError } from '@/lib/shopify';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,11 +30,7 @@ export default async function CustomerPage({ searchParams }: CustomerPageProps) 
     return [];
   });
   const checkoutEnabled = process.env.NEXT_PUBLIC_CHECKOUT_ENABLED === 'true';
-  const shopifyReady = Boolean(
-    process.env.SHOPIFY_STOREFRONT_PUBLIC_TOKEN ||
-    process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN ||
-    process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1,
-  );
+  const shopifyReady = await hasShopifyStorefrontConfig();
 
   return (
     <main className="vh-store">
