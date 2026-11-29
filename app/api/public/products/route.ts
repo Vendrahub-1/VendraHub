@@ -41,10 +41,24 @@ const CUSTOMER_ORDERS_QUERY = `
     }
   }
 `;
+async function runtimeEnv(name: string): Promise<string | undefined> {
+ try {
+  const { env } = await import("cloudflare:workers");
+  return (env as unknown as Record<string, string | undefined>)[name];
+ } catch {
+  return process.env[name];
+ }
+}
+
 export async function GET(request: NextRequest) {
- const hasAdminAccessToken = Boolean(process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim());
- const hasClientCredentials = Boolean(process.env.SHOPIFY_CLIENT_ID && process.env.SHOPIFY_CLIENT_SECRET);
- if (!hasAdminAccessToken && !hasClientCredentials) return NextResponse.json({ error: "Not found." }, { status: 404 });
+ const [adminAccessToken, clientId, clientSecret] = await Promise.all([
+  runtimeEnv("SHOPIFY_ADMIN_ACCESS_TOKEN"),
+  runtimeEnv("SHOPIFY_CLIENT_ID"),
+  runtimeEnv("SHOPIFY_CLIENT_SECRET"),
+ ]);
+ if (!adminAccessToken?.trim() && (!clientId?.trim() || !clientSecret?.trim())) {
+  return NextResponse.json({ error: "Not found." }, { status: 404 });
+ }
  const url = new URL(request.url);
  if (url.searchParams.get("resource") === "customer-orders") {
   const authorization = request.headers.get("authorization") ?? "";
