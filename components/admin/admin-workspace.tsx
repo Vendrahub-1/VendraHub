@@ -64,7 +64,7 @@ export default function AdminWorkspace({ active, title, children }: { active: st
             {isDashboard && (
               <>
                 <Link className="admin-notification-entry" href="/admin/notifications" aria-label="Open notifications">
-                  <span aria-hidden="true">♧</span><span>Notifications</span>
+                  <span aria-hidden="true">🔔</span><span>Notifications</span>
                 </Link>
                 <Link className="admin-ai-entry" href="/admin/assistant">✦ AI Assistant</Link>
               </>
