@@ -1,3 +1,5 @@
+import { env } from "cloudflare:workers";
+
 type ShopifyTokenResponse = {
   access_token?: string;
   expires_in?: number;
@@ -14,9 +16,9 @@ type ShopifyGraphqlResponse<T> = {
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
 function runtimeEnv(name: string): string | undefined {
-  // Use runtime lookup so Cloudflare Worker bindings are read on the request,
-  // rather than being replaced with empty build-machine values by the bundler.
-  return (process.env as Record<string, string | undefined>)[name];
+  // Read the actual Cloudflare Worker bindings. These are present on the
+  // deployed Worker, including preview deployments, and are never bundled.
+  return (env as unknown as Record<string, string | undefined>)[name];
 }
 
 function getShopifyConfig() {
