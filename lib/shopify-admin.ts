@@ -33,7 +33,7 @@ async function getShopifyConfig() {
   ]);
   const domain = rawDomain?.trim().toLowerCase();
 
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(domain)) {
+  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error("Shopify store domain is missing or invalid.");
   }
   if (!clientId || !clientSecret) {
