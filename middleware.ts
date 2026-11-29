@@ -62,6 +62,20 @@ export async function middleware(request: NextRequest) {
     },
   });
 
+  const customerAuthCode = pathname === '/customer/login' ? request.nextUrl.searchParams.get('code') : null;
+  if (customerAuthCode) {
+    const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(customerAuthCode);
+    if (!exchangeError) {
+      const requestedNext = request.nextUrl.searchParams.get('next');
+      const safeNext = requestedNext && requestedNext.startsWith('/') && !requestedNext.startsWith('//')
+        ? requestedNext
+        : '/customer/login?mode=recovery';
+      const redirect = NextResponse.redirect(new URL(safeNext, request.url));
+      response.cookies.getAll().forEach(({ name, value, ...options }) => redirect.cookies.set(name, value, options));
+      return redirect;
+    }
+  }
+
   const { data: { user } } = await supabase.auth.getUser();
   if (isAdminLogin) {
     if (user?.email?.toLowerCase() === OWNER_EMAIL) {
