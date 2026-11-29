@@ -13,11 +13,17 @@ type ShopifyGraphqlResponse<T> = {
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
+function runtimeEnv(name: string): string | undefined {
+  // Use runtime lookup so Cloudflare Worker bindings are read on the request,
+  // rather than being replaced with empty build-machine values by the bundler.
+  return (process.env as Record<string, string | undefined>)[name];
+}
+
 function getShopifyConfig() {
-  const domain = process.env.SHOPIFY_STORE_DOMAIN?.trim().toLowerCase();
-  const clientId = process.env.SHOPIFY_CLIENT_ID;
-  const clientSecret = process.env.SHOPIFY_CLIENT_SECRET;
-  const adminAccessToken = process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim();
+  const domain = runtimeEnv("SHOPIFY_STORE_DOMAIN")?.trim().toLowerCase();
+  const clientId = runtimeEnv("SHOPIFY_CLIENT_ID");
+  const clientSecret = runtimeEnv("SHOPIFY_CLIENT_SECRET");
+  const adminAccessToken = runtimeEnv("SHOPIFY_ADMIN_ACCESS_TOKEN")?.trim();
 
   if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error("Shopify store domain is missing or invalid.");
@@ -30,7 +36,7 @@ function getShopifyConfig() {
 }
 
 export async function getShopifyAdminAccessToken(): Promise<string> {
-  const adminAccessToken = process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim();
+  const adminAccessToken = runtimeEnv("SHOPIFY_ADMIN_ACCESS_TOKEN")?.trim();
   if (adminAccessToken) return adminAccessToken;
 
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) {
@@ -82,7 +88,7 @@ export async function shopifyAdminGraphql<T>(
 ): Promise<T> {
   const { domain } = getShopifyConfig();
   const token = await getShopifyAdminAccessToken();
-  const version = process.env.SHOPIFY_ADMIN_API_VERSION ?? "2026-10";
+  const version = runtimeEnv("SHOPIFY_ADMIN_API_VERSION") ?? "2026-10";
 
   const response = await fetch(
     `https://${domain}/admin/api/${version}/graphql.json`,
