@@ -5,7 +5,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 async function ownerSession() {
-  return requireAdminOwner();
+ return requireAdminOwner();
 }
 
 export async function GET() {
