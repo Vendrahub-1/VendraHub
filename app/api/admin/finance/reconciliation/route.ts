@@ -14,7 +14,16 @@ type Order = {
 };
 type Result = { orders: { nodes: Order[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
 type ScopeResult = { currentAppInstallation: { accessScopes: Array<{ handle: string }> } };
-type PayoutResult = { shopifyPaymentsAccount: null | { activated: boolean; defaultCurrency: string; payouts: { nodes: Array<{ id: string; issuedAt: string; status: string; transactionType: string; externalTraceId: string | null; net: Money }> }; balanceTransactions: { nodes: Array<{ id: string; type: string; amount: Money; fee: Money; net: Money; transactionDate: string; test: boolean; sourceType: string | null; sourceId: string | null; sourceOrderTransactionId: string | null; associatedOrder: { id: string } | null; associatedPayout: { id: string | null; status: string | null } }> } } };
+type BalanceTx = {
+  id: string; type: string; amount: Money; fee: Money; net: Money; transactionDate: string; test: boolean;
+  sourceType: string | null; sourceId: string | null; sourceOrderTransactionId: string | null;
+  associatedOrder: { id: string } | null; associatedPayout: { id: string | null; status: string | null };
+};
+type PayoutResult = { shopifyPaymentsAccount: null | {
+  activated: boolean; defaultCurrency: string;
+  payouts: { nodes: Array<{ id: string; issuedAt: string; status: string; transactionType: string; externalTraceId: string | null; net: Money }> };
+  balanceTransactions: { nodes: BalanceTx[] };
+} };
 
 const SCOPES = 'query VendraHubReconciliationScopes { currentAppInstallation { accessScopes { handle } } }';
 const ORDERS = `query VendraHubReconciliationOrders($after: String) {
@@ -33,6 +42,9 @@ const PAYOUTS = `query VendraHubSettlementRecords {
     payouts(first: 50, sortKey: ISSUED_AT, reverse: true) {
       nodes { id issuedAt status transactionType externalTraceId net { amount currencyCode } }
     }
+    balanceTransactions(first: 100, sortKey: PROCESSED_AT, reverse: true) {
+      nodes { id type amount { amount currencyCode } fee { amount currencyCode } net { amount currencyCode } transactionDate test sourceType sourceId sourceOrderTransactionId associatedOrder { id } associatedPayout { id status } }
+    }
   }
 }`;
 
@@ -42,51 +54,60 @@ export async function GET(request: NextRequest) {
   const after = request.nextUrl.searchParams.get('after');
   if (after && after.length > 512) return json({ error: 'Invalid reconciliation cursor.' }, 400);
   try {
-    const [scopes, orders] = await Promise.all([
+    const [scopes, orders, localOrders] = await Promise.all([
       shopifyAdminGraphql<ScopeResult>(SCOPES),
       shopifyAdminGraphql<Result>(ORDERS, { after: after || null }),
+      auth.supabase.from('orders').select('id,shopify_order_gid,order_number,total,currency,payment_records(amount,currency,status,provider_reference),refund_records(amount,currency,status,provider_reference)'),
     ]);
-    const granted = new Set(scopes.currentAppInstallation.accessScopes.map(scope => scope.handle));
-    const localOrders = await auth.supabase.from('orders')
-      .select('id,shopify_order_gid,order_number,total,currency,payment_records(amount,currency,status,provider_reference),refund_records(amount,currency,status,provider_reference)');
     if (localOrders.error) return json({ error: 'Local payment and refund records could not be read under the current database policy.' }, 503);
-    const localByShopifyId = new Map((localOrders.data ?? []).filter((row: any) => row.shopify_order_gid).map((row: any) => [row.shopify_order_gid, row]));
-    const settlementByOrder = new Map<string, Array<any>>();\n    const matches = orders.orders.nodes.map(order => {
-      const local: any = localByShopifyId.get(order.id);
-      const successfulPayments = order.transactions.filter(t => ['SALE','CAPTURE'].includes(t.kind) && t.status === 'SUCCESS');
-      const successfulRefunds = order.transactions.filter(t => t.kind === 'REFUND' && t.status === 'SUCCESS');
-      const providerPaid = successfulPayments.reduce((sum, t) => sum + Number(t.amountSet.shopMoney.amount), 0);
-      const providerRefunded = successfulRefunds.reduce((sum, t) => sum + Number(t.amountSet.shopMoney.amount), 0);
-      const localPaid = (local?.payment_records ?? []).filter((x: any) => ['paid','succeeded','success','captured'].includes(String(x.status).toLowerCase())).reduce((sum: number, x: any) => sum + Number(x.amount), 0);
-      const localRefunded = (local?.refund_records ?? []).filter((x: any) => ['paid','succeeded','success','processed','completed'].includes(String(x.status).toLowerCase())).reduce((sum: number, x: any) => sum + Number(x.amount), 0);
-      const currency = order.totalPriceSet.shopMoney.currencyCode;
-      const hasLocal = Boolean(local);
-      const paymentMatched = hasLocal && (local.currency === currency) && Math.abs(localPaid - providerPaid) < 0.01;
-      const refundMatched = hasLocal && (local.currency === currency) && Math.abs(localRefunded - providerRefunded) < 0.01;
-      return {
-        orderId: order.id, orderName: order.name, createdAt: order.createdAt, currency,
-        orderTotal: Number(order.totalPriceSet.shopMoney.amount), orderFinancialStatus: order.displayFinancialStatus,
-        shopifyCaptured: providerPaid, localRecordedPayments: hasLocal ? localPaid : null,
-        shopifyRefunded: providerRefunded, localRecordedRefunds: hasLocal ? localRefunded : null,
-        paymentMatch: paymentMatched ? 'matched' : hasLocal ? 'discrepancy' : 'local_record_missing',
-        refundMatch: refundMatched ? 'matched' : hasLocal ? 'discrepancy' : 'local_record_missing',
-        settlementTransactions: (settlementByOrder.get(order.id) ?? []).length,\n        transactionCount: order.transactions.length, refundCount: order.refunds.length,
-      };
-    });
-
-    let settlement: { status: string; payouts: unknown[]; balanceTransactions: unknown[]; message: string };
+    const granted = new Set(scopes.currentAppInstallation.accessScopes.map(scope => scope.handle));
+    let settlement: { status: string; payouts: unknown[]; balanceTransactions: BalanceTx[]; message: string };
     if (!granted.has('read_shopify_payments') && !granted.has('read_shopify_payments_accounts')) {
       settlement = { status: 'access_required', payouts: [], balanceTransactions: [], message: 'Grant read_shopify_payments or read_shopify_payments_accounts to the Shopify app and reauthorize it before settlement records can be read.' };
     } else {
       try {
         const payoutData = await shopifyAdminGraphql<PayoutResult>(PAYOUTS);
         settlement = payoutData.shopifyPaymentsAccount
-          ? { status: 'available', payouts: payoutData.shopifyPaymentsAccount.payouts.nodes, message: payoutData.shopifyPaymentsAccount.activated ? 'Shopify Payments payout records loaded.' : 'Shopify Payments account is not activated.' }
-          : { status: 'unavailable', payouts: [], message: 'Shopify Payments account is not available for this store.' };
+          ? { status: 'available', payouts: payoutData.shopifyPaymentsAccount.payouts.nodes, balanceTransactions: payoutData.shopifyPaymentsAccount.balanceTransactions.nodes, message: payoutData.shopifyPaymentsAccount.activated ? 'Shopify Payments payout and balance transaction records loaded.' : 'Shopify Payments account is not activated.' }
+          : { status: 'unavailable', payouts: [], balanceTransactions: [], message: 'Shopify Payments account is not available for this store.' };
       } catch {
         settlement = { status: 'unavailable', payouts: [], balanceTransactions: [], message: 'Shopify Payments settlement records could not be loaded.' };
       }
     }
+
+    const localByShopifyId = new Map((localOrders.data ?? []).filter((row: any) => row.shopify_order_gid).map((row: any) => [row.shopify_order_gid, row]));
+    const settlementByOrder = new Map<string, BalanceTx[]>();
+    for (const tx of settlement.balanceTransactions) {
+      const orderId = tx.associatedOrder?.id;
+      if (orderId) settlementByOrder.set(orderId, [...(settlementByOrder.get(orderId) ?? []), tx]);
+    }
+    const matches = orders.orders.nodes.map(order => {
+      const local: any = localByShopifyId.get(order.id);
+      const successfulPayments = order.transactions.filter(t => ['SALE','CAPTURE'].includes(t.kind) && t.status === 'SUCCESS');
+      const successfulRefunds = order.transactions.filter(t => t.kind === 'REFUND' && t.status === 'SUCCESS');
+      const shopifyCaptured = successfulPayments.reduce((sum, t) => sum + Number(t.amountSet.shopMoney.amount), 0);
+      const shopifyRefunded = successfulRefunds.reduce((sum, t) => sum + Number(t.amountSet.shopMoney.amount), 0);
+      const localPaid = (local?.payment_records ?? []).filter((x: any) => ['paid','succeeded','success','captured'].includes(String(x.status).toLowerCase())).reduce((sum: number, x: any) => sum + Number(x.amount), 0);
+      const localRefunded = (local?.refund_records ?? []).filter((x: any) => ['paid','succeeded','success','processed','completed'].includes(String(x.status).toLowerCase())).reduce((sum: number, x: any) => sum + Number(x.amount), 0);
+      const currency = order.totalPriceSet.shopMoney.currencyCode;
+      const hasLocal = Boolean(local);
+      const txs = settlementByOrder.get(order.id) ?? [];
+      const paymentMatch = hasLocal && local.currency === currency && Math.abs(localPaid - shopifyCaptured) < 0.01;
+      const refundMatch = hasLocal && local.currency === currency && Math.abs(localRefunded - shopifyRefunded) < 0.01;
+      return {
+        orderId: order.id, orderName: order.name, createdAt: order.createdAt, currency,
+        orderTotal: Number(order.totalPriceSet.shopMoney.amount), orderFinancialStatus: order.displayFinancialStatus,
+        shopifyCaptured, localRecordedPayments: hasLocal ? localPaid : null,
+        shopifyRefunded, localRecordedRefunds: hasLocal ? localRefunded : null,
+        paymentMatch: paymentMatch ? 'matched' : hasLocal ? 'discrepancy' : 'local_record_missing',
+        refundMatch: refundMatch ? 'matched' : hasLocal ? 'discrepancy' : 'local_record_missing',
+        settlementMatch: settlement.status !== 'available' ? settlement.status : txs.length ? (txs.some(tx => tx.associatedPayout?.id) ? 'linked_to_payout' : 'pending_payout') : 'not_linked',
+        settlementNet: txs.reduce((sum, tx) => sum + Number(tx.net.amount), 0),
+        settlementCurrency: txs[0]?.net.currencyCode ?? null,
+        settlementTransactionCount: txs.length,
+        transactionCount: order.transactions.length, refundCount: order.refunds.length,
+      };
+    });
     return json({
       orders: matches, pageInfo: orders.orders.pageInfo,
       summary: {
@@ -95,10 +116,11 @@ export async function GET(request: NextRequest) {
         paymentExceptions: matches.filter(x => x.paymentMatch !== 'matched').length,
         refundMatched: matches.filter(x => x.refundMatch === 'matched').length,
         refundExceptions: matches.filter(x => x.refundMatch !== 'matched').length,
+        settlementLinked: matches.filter(x => x.settlementMatch === 'linked_to_payout').length,
       },
-      settlement,
+      settlement: { status: settlement.status, payouts: settlement.payouts, message: settlement.message },
       source: 'Shopify Admin API + VendraHub recorded payment/refund records',
-      note: 'No amounts are inferred. Missing local records are shown as exceptions; Shopify Payments payouts are separate settlement evidence.',
+      note: 'No amounts are inferred. Missing local records are shown as exceptions; Shopify Payments balance transactions and payouts are separate settlement evidence.',
     });
   } catch (error) {
     console.error('Financial reconciliation failed:', error instanceof Error ? error.message : String(error));
