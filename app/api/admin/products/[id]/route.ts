@@ -206,7 +206,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const publications = await shopifyAdminGraphql<{ publications: { nodes: Array<{ id: string; name: string }> } }>(PUBLISH_QUERY);
   const publication = publications.publications.nodes.find(item => /online store/i.test(item.name)) ?? publications.publications.nodes.find(item => /online/i.test(item.name));
   if (!publication) return json({ error: 'The Shopify Online Store sales channel publication was not found. Connect the Online Store channel first.' }, 409);
+  let previousStatus: string | null = null;
   if (action === 'publish') {
+   const current = await shopifyAdminGraphql<{ product: { status: string } | null }>(`query VendraHubProductStatus($id: ID!) { product(id: $id) { status } }`, { id });
+   if (!current.product) return json({ error: 'Product was not found.' }, 404);
+   previousStatus = current.product.status;
    const activated = await shopifyAdminGraphql<{ productUpdate: { userErrors: Array<{ message: string }> } }>(ACTIVATE_MUTATION, { product: { id, status: 'ACTIVE' } });
    if (activated.productUpdate.userErrors.length) return json({ error: activated.productUpdate.userErrors.map(item => item.message).join(' ') }, 422);
   }
@@ -214,7 +218,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const key = action === 'publish' ? 'publishablePublish' : 'publishableUnpublish';
   const result = await shopifyAdminGraphql<Record<string, { userErrors: Array<{ message: string }> }>>(mutation, { id, input: [{ publicationId: publication.id }] });
   const errors = result[key]?.userErrors ?? [];
-  if (errors.length) return json({ error: errors.map(item => item.message).join(' ') }, 422);
+  if (errors.length) {
+   if (action === 'publish' && previousStatus && previousStatus !== 'ACTIVE') {
+    const restored = await shopifyAdminGraphql<{ productUpdate: { userErrors: Array<{ message: string }> } }>(ACTIVATE_MUTATION, { product: { id, status: previousStatus } });
+    if (restored.productUpdate.userErrors.length) return json({ error: 'Publishing failed and the previous product status could not be restored. Inspect the product in Shopify.', partial: true }, 502);
+   }
+   return json({ error: errors.map(item => item.message).join(' ') }, 422);
+  }
   await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: action === 'publish' ? 'product.published' : 'product.unpublished', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { publication: publication.name } });
   return json({ success: true, message: action === 'publish' ? 'Product published to the Online Store channel.' : 'Product unpublished from the Online Store channel.' });
  } catch (error) {
