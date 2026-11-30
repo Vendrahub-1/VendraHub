@@ -14,8 +14,8 @@ type ShopifyGraphqlResponse<T> = {
 function safeProviderMessage(value: unknown): string {
   return String(value ?? 'Unknown provider error')
     .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-    .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-    .replace(/[\\r\\n]+/g, ' ')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[\r\n]+/g, ' ')
     .slice(0, 240);
 }
 
