@@ -19,14 +19,6 @@ function safeProviderMessage(value: unknown): string {
     .slice(0, 240);
 }
 
-function safeProviderMessage(value: unknown): string {
-  return String(value ?? 'Unknown provider error')
-    .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-    .replace(/[\r\n]+/g, ' ')
-    .slice(0, 240);
-}
-
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
 async function runtimeEnv(name: string): Promise<string | undefined> {
@@ -52,10 +44,6 @@ async function getShopifyConfig() {
   if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error("Shopify store domain is missing or invalid.");
   }
-  if (!clientId || !clientSecret) {
-    throw new Error("Shopify Admin API credentials are not configured.");
-  }
-
   return { domain, clientId, clientSecret };
 }
 
@@ -68,6 +56,9 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
   }
 
   const { domain, clientId, clientSecret } = await getShopifyConfig();
+  if (!clientId || !clientSecret) {
+    throw new Error("Shopify Admin API access token is missing, and client credentials are not configured for token exchange.");
+  }
   const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
     method: "POST",
     headers: {
