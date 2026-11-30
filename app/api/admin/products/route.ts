@@ -98,6 +98,10 @@ const VARIANT_UPDATE = `
    userErrors { field message }
   }
  }`;
+const DELETE_CREATED_PRODUCT = `
+ mutation VendraHubRollbackCreatedProduct($id: ID!) {
+  productDelete(input: { id: $id }) { deletedProductId userErrors { field message } }
+ }`;
 const ADD_MEDIA = `
  mutation VendraHubAddProductImage($product: ProductUpdateInput!, $media: [CreateMediaInput!]!) {
   productUpdate(product: $product, media: $media) {
@@ -112,31 +116,52 @@ export async function POST(request: NextRequest) {
   let input: ReturnType<typeof validateProduct>;
   try { input = validateProduct(await request.json()); }
   catch (error) { return json({ error: error instanceof Error ? error.message : 'Invalid product details.' }, 400); }
+  let createdProductId: string | null = null;
   try {
     const created = await shopifyAdminGraphql<{ productCreate: { product: { id: string; title: string; status: string; variants: { nodes: Array<{ id: string }> } } | null; userErrors: Array<{ field: string[] | null; message: string }> } }>(CREATE_MUTATION, {
       product: { title: input.title, descriptionHtml: input.description, vendor: input.vendor, productType: input.productType, tags: input.tags, status: 'DRAFT' },
     });
     const result = created.productCreate;
     if (result.userErrors.length || !result.product) return json({ error: result.userErrors.map(item => item.message).join(' ') || 'Shopify did not create the product.' }, 422);
+    createdProductId = result.product.id;
     const variantId = result.product.variants.nodes[0]?.id;
     if (variantId) {
       const updated = await shopifyAdminGraphql<{ productVariantsBulkUpdate: { userErrors: Array<{ message: string }> } }>(VARIANT_UPDATE, {
         productId: result.product.id,
         variants: [{ id: variantId, price: input.price, inventoryItem: { sku: input.sku || null, tracked: true } }],
       });
-      if (updated.productVariantsBulkUpdate.userErrors.length) return json({ product: result.product, warning: updated.productVariantsBulkUpdate.userErrors.map(item => item.message).join(' '), created: true }, 207);
+      if (updated.productVariantsBulkUpdate.userErrors.length) {
+        const rollback = await shopifyAdminGraphql<{ productDelete: { deletedProductId: string | null; userErrors: Array<{ message: string }> } }>(DELETE_CREATED_PRODUCT, { id: result.product.id });
+        if (rollback.productDelete.userErrors.length || !rollback.productDelete.deletedProductId) return json({ error: 'Variant setup failed and Shopify could not remove the incomplete draft. Inspect the draft before retrying.', partial: true, productId: result.product.id }, 502);
+        createdProductId = null;
+        return json({ error: updated.productVariantsBulkUpdate.userErrors.map(item => item.message).join(' ') || 'Variant setup failed; the incomplete draft was removed.' }, 422);
+      }
     }
     if (input.imageUrl) {
       const media = await shopifyAdminGraphql<{ productUpdate: { userErrors: Array<{ message: string }> } }>(ADD_MEDIA, {
         product: { id: result.product.id },
         media: [{ mediaContentType: 'IMAGE', originalSource: input.imageUrl, alt: input.title }],
       });
-      if (media.productUpdate.userErrors.length) console.warn('Product created but image was not added:', media.productUpdate.userErrors);
+      if (media.productUpdate.userErrors.length) {
+        const rollback = await shopifyAdminGraphql<{ productDelete: { deletedProductId: string | null; userErrors: Array<{ message: string }> } }>(DELETE_CREATED_PRODUCT, { id: result.product.id });
+        if (rollback.productDelete.userErrors.length || !rollback.productDelete.deletedProductId) return json({ error: 'Image processing failed and Shopify could not remove the incomplete draft. Inspect the draft before retrying.', partial: true, productId: result.product.id }, 502);
+        createdProductId = null;
+        return json({ error: media.productUpdate.userErrors.map(item => item.message).join(' ') || 'Image processing failed; the incomplete draft was removed.' }, 422);
+      }
     }
     await recordAudit(auth.supabase, auth.user.id, 'product.created_draft', result.product.id, { title: input.title });
+    createdProductId = null;
     return json({ product: result.product, message: 'Product created as a draft. Review it and publish when ready.' }, 201);
   } catch (error) {
+    if (createdProductId) {
+      try {
+        const rollback = await shopifyAdminGraphql<{ productDelete: { deletedProductId: string | null; userErrors: Array<{ message: string }> } }>(DELETE_CREATED_PRODUCT, { id: createdProductId });
+        if (rollback.productDelete.userErrors.length || !rollback.productDelete.deletedProductId) return json({ error: 'Product creation failed after Shopify created a draft, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
+      } catch {
+        return json({ error: 'Product creation failed after Shopify created a draft, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
+      }
+    }
     console.error('Shopify product create failed:', error instanceof Error ? error.message : String(error));
-    return json({ error: 'Product could not be created in Shopify. Verify Admin API product write permissions.' }, 502);
+    return json({ error: 'Product could not be created. Any incomplete draft was automatically removed; verify Shopify Admin API product write permissions.' }, 502);
   }
 }
