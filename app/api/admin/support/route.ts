@@ -1,29 +1,68 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { requireAdminOwner } from '@/lib/admin/owner-auth';
-
-export const dynamic = 'force-dynamic';
-export const runtime = 'nodejs';
-const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
-async function ownerSession() {
- return requireAdminOwner();
+import {NextRequest,NextResponse} from 'next/server';
+import {requireAdminOwner} from '@/lib/admin/owner-auth';
+export const dynamic='force-dynamic';export const runtime='nodejs';
+const json=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie'}});
+const statuses=['open','in_progress','waiting_on_customer','resolved','closed'];
+export async function GET(request:NextRequest){
+ const auth=await requireAdminOwner();if('response'in auth)return auth.response;
+ const ticketId=request.nextUrl.searchParams.get('ticketId');
+ if(ticketId){
+  if(!/^[0-9a-f-]{36}$/i.test(ticketId))return json({error:'Invalid ticket ID.'},400);
+  const [{data:ticket,error:ticketError},{data:messages,error:messageError}]=await Promise.all([
+   auth.supabase.from('support_tickets').select('id,user_id,subject,status,assigned_to,assigned_at,created_at,updated_at').eq('id',ticketId).maybeSingle(),
+   auth.supabase.from('support_ticket_messages').select('id,sender_user_id,sender_type,message,is_internal,created_at').eq('ticket_id',ticketId).order('created_at',{ascending:true}).limit(200)
+  ]);
+  if(ticketError||!ticket)return json({error:'Support ticket not found.'},404);
+  if(messageError)return json({error:'Could not load the support conversation.'},500);
+  return json({ticket,messages});
+ }
+ const [{data:tickets,error},{data:staff, error:staffError}]=await Promise.all([
+  auth.supabase.from('support_tickets').select('id,user_id,subject,message,status,assigned_to,assigned_at,created_at,updated_at').order('created_at',{ascending:false}).limit(100),
+  auth.supabase.from('admin_profiles').select('user_id,display_name,staff_status').eq('staff_status','active')
+ ]);
+ if(error||staffError)return json({error:'Could not load support records under the owner session.'},500);
+ const ids=[...new Set((tickets??[]).map(t=>t.user_id))];
+ const {data:customers, error:customerError}=ids.length?await auth.supabase.from('customers').select('user_id,first_name,last_name,email,phone,country').in('user_id',ids):{data:[],error:null};
+ if(customerError)return json({error:'Could not load customer references for support.'},500);
+ const customerMap=new Map((customers??[]).map(c=>[c.user_id,{name:[c.first_name,c.last_name].filter(Boolean).join(' ')||'Customer',email:c.email,phone:c.phone,country:c.country}]));
+ return json({tickets:(tickets??[]).map(t=>({...t,customer:customerMap.get(t.user_id)??null})),assignees:staff??[]});
 }
-
-export async function GET() {
- const auth=await ownerSession(); if ('response' in auth) return auth.response;
- const {data,error}=await auth.supabase.from('support_tickets').select('id,user_id,subject,message,status,created_at,updated_at').order('created_at',{ascending:false}).limit(100);
- if(error) return json({error:'Could not load support tickets under the current owner session.'},500);
- return json({tickets:data});
+export async function PATCH(request:NextRequest){
+ const auth=await requireAdminOwner();if('response'in auth)return auth.response;
+ let body:unknown;try{body=await request.json();}catch{return json({error:'A valid JSON body is required.'},400);}
+ if(!body||typeof body!=='object')return json({error:'Invalid request.'},400);
+ const input=body as {id?:unknown;status?:unknown;assigned_to?:unknown};
+ if(typeof input.id!=='string'||!/^[0-9a-f-]{36}$/i.test(input.id))return json({error:'A valid ticket ID is required.'},400);
+ const {data:before,error:readError}=await auth.supabase.from('support_tickets').select('id,status,assigned_to,assigned_at,assigned_by').eq('id',input.id).maybeSingle();
+ if(readError||!before)return json({error:'Support ticket not found.'},404);
+ const patch:Record<string,unknown>={updated_at:new Date().toISOString()};
+ const details:Record<string,unknown>={};
+ if(input.status!==undefined){if(typeof input.status!=='string'||!statuses.includes(input.status))return json({error:'Invalid support status.'},400);patch.status=input.status;details.status=input.status;}
+ if(input.assigned_to!==undefined){
+  if(input.assigned_to!==null&&(typeof input.assigned_to!=='string'||!/^[0-9a-f-]{36}$/i.test(input.assigned_to)))return json({error:'Invalid staff assignment.'},400);
+  if(input.assigned_to){const {data:staff}=await auth.supabase.from('admin_profiles').select('user_id').eq('user_id',input.assigned_to).eq('staff_status','active').maybeSingle();if(!staff)return json({error:'Assignee must be an active administrator.'},400);}
+  patch.assigned_to=input.assigned_to;patch.assigned_at=input.assigned_to?new Date().toISOString():null;patch.assigned_by=input.assigned_to?auth.user.id:null;details.assigned_to=input.assigned_to;
+ }
+ if(Object.keys(details).length===0)return json({error:'No supported changes were provided.'},400);
+ const audit=await auth.supabase.from('audit_events').insert({actor_id:auth.user.id,action:'support_ticket.updated',resource_type:'support_ticket',resource_id:input.id,outcome:'requested',details});
+ if(audit.error)return json({error:'The audit log is unavailable; no support changes were made.'},503);
+ const {data,error}=await auth.supabase.from('support_tickets').update(patch).eq('id',input.id).select('id,status,assigned_to,assigned_at').single();
+ if(error||!data){await auth.supabase.from('audit_events').insert({actor_id:auth.user.id,action:'support_ticket.update_failed',resource_type:'support_ticket',resource_id:input.id,outcome:'failed',details:{reason:'database_update_failed'}});return json({error:'Support ticket update failed.'},500);}
+ return json({ticket:data,message:'Support ticket updated and audit recorded.'});
 }
-export async function PATCH(request:NextRequest) {
- const auth=await ownerSession(); if ('response' in auth) return auth.response;
- let body:unknown; try{body=await request.json();}catch{return json({error:'A valid JSON body is required.'},400);}
- if(!body||typeof body!=='object') return json({error:'Invalid request.'},400);
- const {id,status}=body as {id?:unknown;status?:unknown};
- const allowed=['open','in_progress','waiting_on_customer','resolved','closed'];
- if(typeof id!=='string'||!/^[0-9a-f-]{36}$/i.test(id)||typeof status!=='string'||!allowed.includes(status)) return json({error:'A valid ticket and support status are required.'},400);
- const {data,error}=await auth.supabase.from('support_tickets').update({status,updated_at:new Date().toISOString()}).eq('id',id).select('id,status').single();
- if(error||!data) return json({error:'Support status could not be updated.'},500);
- const audit=await auth.supabase.from('audit_events').insert({actor_id:auth.user.id,action:'support_ticket.status_changed',resource_type:'support_ticket',resource_id:id,outcome:'success',details:{status}});
- if(audit.error) console.error('Support audit event could not be recorded:',audit.error.message);
- return json({ticket:data,message:'Ticket status updated.'});
+export async function POST(request:NextRequest){
+ const auth=await requireAdminOwner();if('response'in auth)return auth.response;
+ let body:unknown;try{body=await request.json();}catch{return json({error:'A valid JSON body is required.'},400);}
+ if(!body||typeof body!=='object')return json({error:'Invalid request.'},400);
+ const input=body as {ticketId?:unknown;message?:unknown;isInternal?:unknown};
+ if(typeof input.ticketId!=='string'||!/^[0-9a-f-]{36}$/i.test(input.ticketId))return json({error:'A valid ticket ID is required.'},400);
+ if(typeof input.message!=='string'||input.message.trim().length<1||input.message.trim().length>10000)return json({error:'Reply must contain between 1 and 10,000 characters.'},400);
+ const isInternal=input.isInternal===true;
+ const {data:ticket}=await auth.supabase.from('support_tickets').select('id').eq('id',input.ticketId).maybeSingle();
+ if(!ticket)return json({error:'Support ticket not found.'},404);
+ const audit=await auth.supabase.from('audit_events').insert({actor_id:auth.user.id,action:isInternal?'support_ticket.internal_note_added':'support_ticket.reply_added',resource_type:'support_ticket',resource_id:input.ticketId,outcome:'requested',details:{is_internal:isInternal,body_length:input.message.trim().length}});
+ if(audit.error)return json({error:'The audit log is unavailable; no message was saved.'},503);
+ const {data,error}=await auth.supabase.from('support_ticket_messages').insert({ticket_id:input.ticketId,sender_user_id:auth.user.id,sender_type:'admin',message:input.message.trim(),is_internal:isInternal}).select('id,sender_user_id,sender_type,message,is_internal,created_at').single();
+ if(error||!data)return json({error:'Could not save the support reply. Check support message permissions.'},500);
+ return json({message:data,delivery:'saved_only',notice:isInternal?'Internal note saved. It is hidden from the customer.':'Reply saved to the customer conversation. No email or SMS notification was sent.'},201);
 }
