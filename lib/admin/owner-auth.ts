@@ -50,3 +50,25 @@ export async function requireAdminOwner() {
 
   return { supabase, user } as const;
 }
+
+export async function requireAdminPermission(permission: string) {
+  const supabase = await createClient();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user || !user.email_confirmed_at) {
+    return { response: jsonResponse({ error: 'Verified administrator authentication required.' }, 401) } as const;
+  }
+  const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assuranceError || assurance?.currentLevel !== 'aal2') {
+    return { response: jsonResponse({ error: 'Authenticator verification required.' }, 403) } as const;
+  }
+  const [{ data: profile, error: profileError }, { data: roles, error: rolesError }, { data: allowed, error: allowedError }] = await Promise.all([
+    supabase.from('admin_profiles').select('staff_status').eq('user_id', user.id).maybeSingle(),
+    supabase.from('admin_role_assignments').select('role_code').eq('user_id', user.id),
+    supabase.from('admin_role_permissions').select('role_code').eq('permission_code', permission),
+  ]);
+  const permitted = new Set((allowed ?? []).map((row) => row.role_code));
+  if (profileError || rolesError || allowedError || profile?.staff_status !== 'active' || !roles?.some((role) => permitted.has(role.role_code))) {
+    return { response: jsonResponse({ error: 'An active administrator with the required permission is required.' }, 403) } as const;
+  }
+  return { supabase, user, isOwner: user.id === ADMIN_OWNER_AUTH_USER_ID && user.email?.toLowerCase() === ADMIN_OWNER_EMAIL } as const;
+}
