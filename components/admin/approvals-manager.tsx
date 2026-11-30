@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 type Approval = {
  id: string; action_type: string; resource_type?: string | null; resource_id?: string | null;
  summary: string; proposed_payload: Record<string, unknown>; risk_level: string; status: string;
- requested_by: string; reviewed_by?: string | null; reviewed_at?: string | null; review_note?: string | null; created_at: string;
+ requested_by: string; reviewed_by?: string | null; reviewed_at?: string | null; review_note?: string | null; created_at: string; executed_at?: string | null; execution_reference?: string | null;
 };
 const pretty = (value: string) => value.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
 export default function ApprovalsManager() {
@@ -15,6 +15,7 @@ export default function ApprovalsManager() {
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
  const [note,setNote]=useState('');
+ const [executing,setExecuting]=useState('');
  const load=useCallback(async()=>{
   setLoading(true);setError('');
   try{
@@ -26,6 +27,13 @@ export default function ApprovalsManager() {
   finally{setLoading(false);}
  },[]);
  useEffect(()=>{void load();},[load]);
+ async function executeInventory(item:Approval){
+  if(!window.confirm('Execute this approved stock adjustment in Shopify now? The current stock will be rechecked and the change will be audited.'))return;
+  setExecuting(item.id);setError('');setNotice('');
+  try{const response=await fetch('/api/admin/inventory/adjustments/execute',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approvalId:item.id})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not execute the approved adjustment.');setNotice(data.message||'Inventory execution completed.');await load();}
+  catch(e){setError(e instanceof Error?e.message:'Could not execute inventory adjustment.');}
+  finally{setExecuting('');}
+ }
  async function decide(item:Approval,decision:'approved'|'rejected'){
   const action=pretty(item.action_type);
   if(!window.confirm((decision==='approved'?'Approve':'Reject')+' this '+action+' request? This records a review decision only. It does not change a Shopify order.'))return;
@@ -58,7 +66,8 @@ export default function ApprovalsManager() {
    <div className="admin-approval-list">{requests.map(item=><article className="admin-card admin-approval-card" key={item.id}>
     <div className="card-heading"><div><p className="admin-kicker">{pretty(item.action_type)} · {pretty(item.resource_type||'general')}</p><h3>{item.summary}</h3><p>{new Date(item.created_at).toLocaleString()} · {item.resource_id||'No resource ID'}</p></div><span className={'state '+(item.risk_level==='critical'?'state-paused':'')}>{pretty(item.risk_level)} risk</span></div>
     <div className="admin-approval-payload"><strong>Proposed details</strong><pre>{JSON.stringify(item.proposed_payload,null,2)}</pre></div>
-    <div className="admin-approval-meta"><span>Status: <strong>{pretty(item.status)}</strong></span>{item.reviewed_at&&<span>Reviewed: {new Date(item.reviewed_at).toLocaleString()}</span>}{item.review_note&&<span>Review note: {item.review_note}</span>}</div>
+    <div className="admin-approval-meta"><span>Status: <strong>{pretty(item.status)}</strong></span>{item.reviewed_at&&<span>Reviewed: {new Date(item.reviewed_at).toLocaleString()}</span>}{item.review_note&&<span>Review note: {item.review_note}</span>}{item.executed_at&&<span>Executed: {new Date(item.executed_at).toLocaleString()}</span>}{item.execution_reference&&<span>Shopify adjustment: {item.execution_reference}</span>}</div>
+    {item.status==='approved'&&item.action_type==='inventory_adjustment'&&!item.executed_at?<div className="admin-products-actions"><button type="button" className="admin-products-primary" onClick={()=>void executeInventory(item)} disabled={executing===item.id}>{executing===item.id?'Executing…':'Execute approved stock change'}</button></div>:null}
     {item.status==='pending'?<>
      <label className="admin-approval-note">Review note (optional)<textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Record why you approve or reject this proposal"/></label>
      <div className="admin-products-actions"><button type="button" className="admin-products-primary" onClick={()=>void decide(item,'approved')} disabled={busy===item.id}>{busy===item.id?'Saving…':'Approve request'}</button><button type="button" className="admin-products-secondary" onClick={()=>void decide(item,'rejected')} disabled={busy===item.id}>{busy===item.id?'Saving…':'Reject request'}</button></div>

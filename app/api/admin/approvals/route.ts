@@ -34,7 +34,7 @@ export async function GET() {
  const auth = await requireOwner();
  if ('response' in auth) return auth.response;
  const { data, error } = await auth.supabase.from('ai_approval_requests')
-  .select('id,action_type,resource_type,resource_id,summary,proposed_payload,risk_level,status,requested_by,reviewed_by,reviewed_at,review_note,created_at,updated_at')
+  .select('id,action_type,resource_type,resource_id,summary,proposed_payload,risk_level,status,requested_by,reviewed_by,reviewed_at,review_note,created_at,updated_at,executed_at,execution_reference')
   .order('created_at', { ascending: false }).limit(100);
  if (error) return json({ error: 'Approval queue is not available. Apply the VendraHub AI approvals migration first.' }, 503);
  return json({ requests: data });

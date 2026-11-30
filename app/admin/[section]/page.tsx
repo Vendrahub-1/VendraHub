@@ -8,6 +8,9 @@ import InventoryManager from '@/components/admin/inventory-manager';
 import OrdersManager from '@/components/admin/orders-manager';
 import ApprovalsManager from '@/components/admin/approvals-manager';
 import AiOperationsAssistant from '@/components/admin/ai-operations-assistant';
+import ReconciliationManager from '@/components/admin/reconciliation-manager';
+import NotificationsManager from '@/components/admin/notifications-manager';
+import SettingsManager from '@/components/admin/settings-manager';
 import { createClient } from '@/lib/supabase/server';
 
 type Row = Record<string, string | number | null>;
@@ -89,71 +92,14 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
         <OperationsManager section={section as 'customers' | 'inventory' | 'support'} canAssign={isOwner} />
       ) : section === 'approvals' ? (
         <ApprovalsManager />
+      ) : section === 'notifications' ? (
+        <NotificationsManager />
+      ) : ['finance', 'reports'].includes(section) ? (
+        <ReconciliationManager />
       ) : section === 'assistant' ? (
         <AiOperationsAssistant />
       ) : section === 'settings' ? (
-        <div className="admin-settings-page">
-          <nav className="admin-settings-nav" aria-label="Settings sections">
-            <a href="#store-profile">Store profile</a>
-            <a href="#platform-preferences">Platform preferences</a>
-            <a href="#operational-controls">Operational controls</a>
-            <a href="#security-access">Security & access</a>
-          </nav>
-
-          <section id="store-profile" className="admin-card admin-settings-card">
-            <div className="card-heading">
-              <div><h3>Store profile</h3><p>Current store identity shown for owner review.</p></div>
-              <span className="state">Read only</span>
-            </div>
-            <div className="admin-settings-grid">
-              <div className="admin-settings-field"><span>Store name</span><strong>VendraHub</strong></div>
-              <div className="admin-settings-field"><span>Shopify store</span><strong>vendrahub-store.myshopify.com</strong></div>
-              <div className="admin-settings-field"><span>Business model</span><strong>Fashion & lifestyle ecommerce marketplace</strong></div>
-              <div className="admin-settings-field"><span>Reporting currency</span><strong>NGN · verify against Shopify settings</strong></div>
-            </div>
-          </section>
-
-          <section id="platform-preferences" className="admin-card admin-settings-card">
-            <div className="card-heading">
-              <div><h3>Platform preferences</h3><p>Notification and dashboard preferences are shown as setup items, not saved settings.</p></div>
-              <span className="state state-warning">Not configured</span>
-            </div>
-            <div className="admin-settings-list">
-              <div className="admin-settings-row"><div><strong>Email notifications</strong><small>Configure delivery preferences after a notification settings service is connected.</small></div><span className="state">Not connected</span></div>
-              <div className="admin-settings-row"><div><strong>Low-stock alerts</strong><small>Requires reorder thresholds and a verified stock-alert workflow.</small></div><span className="state">Not configured</span></div>
-              <div className="admin-settings-row"><div><strong>Weekly operations summary</strong><small>Requires a scheduled reporting and delivery configuration.</small></div><span className="state">Not connected</span></div>
-              <div className="admin-settings-row"><div><strong>Dashboard preferences</strong><small>Personal display preferences are not persisted by the current application.</small></div><span className="state">Not configured</span></div>
-            </div>
-          </section>
-
-          <section id="operational-controls" className="admin-card admin-settings-card">
-            <div className="card-heading">
-              <div><h3>Operational controls</h3><p>These controls are intentionally locked until each integration, approval path and audit trail is verified.</p></div>
-              <span className="state state-paused">Approval required</span>
-            </div>
-            <div className="admin-settings-list">
-              <div className="admin-settings-row"><div><strong>Payments and checkout</strong><small>Payment-provider readiness and checkout safety gate.</small></div><span className="state state-paused">Locked</span></div>
-              <div className="admin-settings-row"><div><strong>Product imports</strong><small>Supplier catalogue ingestion and product approval.</small></div><span className="state state-paused">Locked</span></div>
-              <div className="admin-settings-row"><div><strong>Supplier purchasing</strong><small>Supplier orders and paid supplier services.</small></div><span className="state state-paused">Locked</span></div>
-              <div className="admin-settings-row"><div><strong>Fulfilment automation</strong><small>Shipment creation, tracking updates and fulfilment execution.</small></div><span className="state state-paused">Locked</span></div>
-              <div className="admin-settings-row"><div><strong>Live inventory changes</strong><small>Stock adjustments and supplier-driven quantity updates.</small></div><span className="state state-paused">Locked</span></div>
-              <div className="admin-settings-row"><div><strong>Live order processing</strong><small>Order actions beyond protected read-only review.</small></div><span className="state state-paused">Locked</span></div>
-            </div>
-            <p className="admin-products-footnote">No operational switch can be changed from this screen. Enabling a control requires a separate approved implementation and verification.</p>
-          </section>
-
-          <section id="security-access" className="admin-card admin-settings-card">
-            <div className="card-heading"><div><h3>Security & access</h3><p>Current administrative safeguards.</p></div><span className="state state-warning">Protected</span></div>
-            <div className="admin-settings-list">
-              <div className="admin-settings-row"><div><strong>Owner authentication</strong><small>Owner session is checked on the server.</small></div><span className="state">Enforced</span></div>
-              <div className="admin-settings-row"><div><strong>Authenticator MFA</strong><small>Administrative access requires AAL2 assurance.</small></div><span className="state">Required</span></div>
-              <div className="admin-settings-row"><div><strong>Database access</strong><small>Supabase row-level security remains in force.</small></div><span className="state">Enforced</span></div>
-              <div className="admin-settings-row"><div><strong>Privileged activity</strong><small>Support status changes are recorded in the audit log.</small></div><span className="state">Audited</span></div>
-            </div>
-          </section>
-
-          <p className="admin-products-footnote">Settings are review-only in this build. A verified settings store and audited update endpoint are required before preferences can be saved.</p>
-        </div>
+        <SettingsManager />
       ) : (
         <>
           <div className="admin-metrics">
