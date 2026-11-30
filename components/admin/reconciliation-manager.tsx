@@ -28,7 +28,13 @@ export default function ReconciliationManager() {
     try {
       const response = await fetch('/api/admin/finance/reconciliation' + (cursor ? '?after=' + encodeURIComponent(cursor) : ''), { cache: 'no-store' });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Reconciliation unavailable.');
+      if (!response.ok) {
+        const diagnostic = result?.diagnostics;
+        const detail = typeof diagnostic?.message === 'string' ? diagnostic.message : '';
+        const stage = typeof diagnostic?.stage === 'string' ? diagnostic.stage.replaceAll('_', ' ') : '';
+        const explanation = [stage, detail].filter(Boolean).join(': ');
+        throw new Error([result.error || 'Reconciliation unavailable.', explanation].filter(Boolean).join(' — '));
+      }
       setData(current => cursor && current ? { ...result, orders: [...current.orders, ...result.orders] } : result);
       setAfter(result.pageInfo?.endCursor ?? null);
     } catch (e) { setError(e instanceof Error ? e.message : 'Reconciliation unavailable.'); }
