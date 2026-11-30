@@ -120,6 +120,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (variantUpdate.productVariantsBulkUpdate.userErrors.length) return json({ error: variantUpdate.productVariantsBulkUpdate.userErrors.map(item => item.message).join(' ') }, 422);
   variantsChanged = true;
 
+  productChanged = true;
   const updated = await shopifyAdminGraphql<{ productUpdate: { product: ShopifyProduct | null; userErrors: Array<{ message: string }> } }>(UPDATE_PRODUCT, {
    product: { id, title, descriptionHtml: description, vendor, productType, tags: Array.isArray(input.tags) ? input.tags.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean).slice(0, 20) : [] },
   });
@@ -127,7 +128,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
    await restore();
    return json({ error: updated.productUpdate.userErrors.map(item => item.message).join(' ') || 'Product update failed; previous variant values were restored.' }, 422);
   }
-  productChanged = true;
 
   if (imageUrl) {
    const media = await shopifyAdminGraphql<{ productUpdate: { userErrors: Array<{ message: string }> } }>(ADD_MEDIA, { product: { id }, media: [{ mediaContentType: 'IMAGE', originalSource: imageUrl, alt: title }] });
