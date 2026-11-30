@@ -460,7 +460,7 @@ export default function OperationsManager({ section }: { section: Section }) {
                 <div className="admin-order-section"><h4>Conversation</h4>
                   {threadLoading?<p>Loading messages…</p>:messages.length===0?<p>No replies yet.</p>:messages.map(msg=><article key={String(msg.id)} className="admin-support-message"><span>{value(msg,'sender_type')==='admin'?'VendraHub support':'Customer'} · {value(msg,'is_internal')==='true'?'Internal note':'Public reply'} · {formatDate(msg.created_at)}</span><p>{value(msg,'message')}</p></article>)}
                 </div>
-                <label className="admin-support-status-control">Reply / internal note<textarea value={replyText} onChange={e=>setReplyText(e.target.value)} maxLength={10000} rows={4} placeholder="Write a clear, helpful response…" /></label>
+                <label className="admin-support-status-control">Reply / internal note<textarea value={replyText} onChange={e=>setReplyText(e.target.value)} maxLength={5000} rows={4} placeholder="Write a clear, helpful response…" /></label>
                 <label className="admin-support-status-control"><input type="checkbox" checked={internalNote} onChange={e=>setInternalNote(e.target.checked)} /> Internal note (hidden from customer)</label>
                 <button type="button" className="admin-products-primary" onClick={()=>void sendReply()} disabled={!replyText.trim()}>Save {internalNote?'internal note':'customer reply'}</button>
                 <p className="admin-products-footnote">Replies are saved to the customer conversation. Email/SMS delivery is not connected. Internal notes are hidden from customers by database row-level security. Status and assignment changes are audited.</p>
