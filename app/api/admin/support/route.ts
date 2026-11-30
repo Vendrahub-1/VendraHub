@@ -64,5 +64,6 @@ export async function POST(request:NextRequest){
  if(audit.error)return json({error:'The audit log is unavailable; no message was saved.'},503);
  const {data,error}=await auth.supabase.from('support_ticket_messages').insert({ticket_id:input.ticketId,sender_user_id:auth.user.id,sender_type:'admin',message:input.message.trim(),is_internal:isInternal}).select('id,sender_user_id,sender_type,message,is_internal,created_at').single();
  if(error||!data)return json({error:'Could not save the support reply. Check support message permissions.'},500);
+ await auth.supabase.from('audit_events').insert({actor_id:auth.user.id,action:isInternal?'support_ticket.internal_note_saved':'support_ticket.reply_saved',resource_type:'support_ticket',resource_id:input.ticketId,outcome:'success',details:{is_internal:isInternal,body_length:input.message.trim().length}});
  return json({message:data,delivery:'saved_only',notice:isInternal?'Internal note saved. It is hidden from the customer.':'Reply saved to the customer conversation. No email or SMS notification was sent.'},201);
 }
