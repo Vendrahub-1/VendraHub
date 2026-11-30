@@ -15,7 +15,8 @@ type ProductNode = {
   id: string; title: string; handle: string; descriptionHtml: string; vendor: string; productType: string;
   status: string; publishedAt: string | null; tags: string[];
   featuredImage: { url: string; altText: string | null } | null;
-  variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean }> };
+  options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
+  variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
 };
 type ProductList = { products: { nodes: ProductNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
 
@@ -24,7 +25,8 @@ const LIST_QUERY = `
   products(first: $first, after: $after, query: $query, sortKey: UPDATED_AT, reverse: true) {
    nodes { id title handle descriptionHtml vendor productType status publishedAt tags
     featuredImage { url altText }
-    variants(first: 20) { nodes { id title price sku inventoryQuantity availableForSale } }
+    options { id name position optionValues { id name } }
+    variants(first: 100) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
    }
    pageInfo { hasNextPage endCursor }
   }
