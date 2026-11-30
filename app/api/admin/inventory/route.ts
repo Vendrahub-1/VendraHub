@@ -14,7 +14,7 @@ export async function GET(request:NextRequest){
   const [data,controls]=await Promise.all([shopifyAdminGraphql<Data>(QUERY,{after:after||null}),auth.supabase.from('inventory_stock_controls').select('variant_gid,location_gid,reorder_point')]);
   if(controls.error)return json({error:'Could not load saved reorder points.'},503);
   const map=new Map<string,number>((controls.data??[]).map((x:{variant_gid:string;location_gid:string;reorder_point:number})=>[x.variant_gid+'|'+x.location_gid,x.reorder_point]));
-  const items:InventoryRow[]=data.productVariants.nodes.flatMap(v=>{
+  const items:InventoryRow[]=data.productVariants.nodes.flatMap((v):InventoryRow[]=>{
    const levels=v.inventoryItem.inventoryLevels.nodes;
    if(!levels.length){const threshold=map.get(v.id+'|all')??null;return [{productId:v.product.id,productTitle:v.product.title,variantId:v.id,variantTitle:v.title,sku:v.sku,tracked:v.inventoryItem.tracked,locationId:null,locationName:'All locations',available:v.inventoryQuantity,reorderPoint:threshold,lowStock:v.inventoryItem.tracked&&threshold!==null&&v.inventoryQuantity!==null&&v.inventoryQuantity<=threshold}];}
    return levels.map(l=>{const available=l.quantities.find(q=>q.name==='available')?.quantity??null;const threshold=map.get(v.id+'|'+l.location.id)??map.get(v.id+'|all')??null;return {productId:v.product.id,productTitle:v.product.title,variantId:v.id,variantTitle:v.title,sku:v.sku,tracked:v.inventoryItem.tracked,locationId:l.location.id,locationName:l.location.name,available,reorderPoint:threshold,lowStock:v.inventoryItem.tracked&&threshold!==null&&available!==null&&available<=threshold};});
