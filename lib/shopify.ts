@@ -10,10 +10,11 @@ async function runtimeEnv(name: string): Promise<string | undefined> {
 }
 
 async function getStorefrontConfig() {
-  const [rawDomain, apiVersion, publicToken, privateToken, privateToken1] = await Promise.all([
+  const [rawDomain, apiVersion, publicToken, customerPrivateToken, privateToken, privateToken1] = await Promise.all([
     runtimeEnv('SHOPIFY_STORE_DOMAIN'),
     runtimeEnv('SHOPIFY_STOREFRONT_API_VERSION'),
     runtimeEnv('SHOPIFY_STOREFRONT_PUBLIC_TOKEN'),
+    runtimeEnv('SHOPIFY_STOREFRONT_customer_PRIVATE_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1'),
   ]);
@@ -22,6 +23,7 @@ async function getStorefrontConfig() {
     throw new Error('The configured Shopify store domain is invalid.');
   }
   const tokens: StorefrontTokenCandidate[] = [
+    { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
     { token: publicToken ?? '', header: 'X-Shopify-Storefront-Access-Token' },
     { token: privateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
     { token: privateToken1 ?? '', header: 'Shopify-Storefront-Private-Token' },
