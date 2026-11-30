@@ -77,7 +77,7 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
     <AdminWorkspace active={section} title={config.title} supportOnly={!isOwner}>
       <section className="admin-screen-heading">
         <div><p className="admin-kicker">MANAGEMENT / {section.toUpperCase()}</p><h1>{config.title}</h1><p>{config.description}</p></div>
-        <span className="preview-chip">SECURE OWNER VIEW</span>
+        <span className="preview-chip">{isOwner ? "SECURE OWNER VIEW" : "SECURE SUPPORT VIEW"}</span>
       </section>
       {section === 'products' ? (
         <ProductsManager />
