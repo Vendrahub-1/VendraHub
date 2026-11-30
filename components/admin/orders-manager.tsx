@@ -124,7 +124,7 @@ export default function OrdersManager() {
         {loading ? <div className="admin-empty" role="status">Loading orders…</div> : filtered.length === 0 ? <div className="admin-empty"><strong>No orders found</strong><p>Check Shopify read_orders access or adjust your search.</p></div> :
           <div className="admin-support-ticket-list">{filtered.map(order => <button type="button" key={order.id} className={'admin-support-ticket' + (order.id === selectedId ? ' is-active' : '')} onClick={() => { setSelectedId(order.id); setProposal(null); }} aria-pressed={order.id === selectedId}>
             <span className="admin-support-ticket-head"><strong>{order.name}</strong><span className="state">{label(order.displayFinancialStatus)}</span></span>
-            <span className="admin-support-ticket-message">{order.customer?.displayName || 'Customer details restricted'} · {money(order.totalPriceSet)}</span>
+            <span className="admin-support-ticket-message">{order.customer?.displayName || 'Select to view customer details'} · {money(order.totalPriceSet)}</span>
             <small>{fmtDate(order.createdAt)} · {label(order.displayFulfillmentStatus)}</small>
           </button>)}</div>}
       </section>
