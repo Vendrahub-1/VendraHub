@@ -140,20 +140,26 @@ export async function shopifyAdminGraphql<T>(
   }
 
   if (!response.ok) {
-    const providerErrors = (payload.errors ?? []).map(error =>
-      \`\${error.extensions?.code ? \`[\${error.extensions.code}] \` : ''}\${safeProviderMessage(error.message)}\`
-    );
+    const providerErrors = (payload.errors ?? []).map(error => {
+      const code = error.extensions?.code ? "[" + error.extensions.code + "] " : "";
+      return code + safeProviderMessage(error.message);
+    });
     const bodyMessage = providerErrors.length
-      ? providerErrors.join('; ')
+      ? providerErrors.join("; ")
       : safeProviderMessage(rawBody || response.statusText);
-    throw new Error(\`Shopify Admin GraphQL HTTP \${response.status}: \${bodyMessage}\`);
+    throw new Error("Shopify Admin GraphQL HTTP " + response.status + ": " + bodyMessage);
   }
 
   if (payload.errors?.length || !payload.data) {
-    const messages = (payload.errors ?? []).map(error =>
-      \`\${error.extensions?.code ? \`[\${error.extensions.code}] \` : ''}\${safeProviderMessage(error.message ?? 'GraphQL error')}\`
+    const messages = (payload.errors ?? []).map(error => {
+      const code = error.extensions?.code ? "[" + error.extensions.code + "] " : "";
+      return code + safeProviderMessage(error.message ?? "GraphQL error");
+    });
+    throw new Error(
+      "Shopify Admin GraphQL returned an error" +
+      (messages.length ? ": " + messages.join("; ") : " (empty data response)") +
+      "."
     );
-    throw new Error(\`Shopify Admin GraphQL returned an error\${messages.length ? \`: \${messages.join('; ')}\` : ' (empty data response)'}.\`);
   }
 
   return payload.data;
