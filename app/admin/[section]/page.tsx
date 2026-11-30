@@ -8,6 +8,7 @@ import InventoryManager from '@/components/admin/inventory-manager';
 import OrdersManager from '@/components/admin/orders-manager';
 import ApprovalsManager from '@/components/admin/approvals-manager';
 import AiOperationsAssistant from '@/components/admin/ai-operations-assistant';
+import ReconciliationManager from '@/components/admin/reconciliation-manager';
 import { createClient } from '@/lib/supabase/server';
 
 type Row = Record<string, string | number | null>;
@@ -89,6 +90,8 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
         <OperationsManager section={section as 'customers' | 'inventory' | 'support'} canAssign={isOwner} />
       ) : section === 'approvals' ? (
         <ApprovalsManager />
+      ) : ['finance', 'reports'].includes(section) ? (
+        <ReconciliationManager />
       ) : section === 'assistant' ? (
         <AiOperationsAssistant />
       ) : section === 'settings' ? (
