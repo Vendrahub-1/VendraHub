@@ -54,13 +54,16 @@ export async function GET(request: NextRequest) {
   const after = request.nextUrl.searchParams.get('after');
   if (after && after.length > 512) return json({ error: 'Invalid reconciliation cursor.' }, 400);
   try {
-    const [scopes, orders, localOrders] = await Promise.all([
-      shopifyAdminGraphql<ScopeResult>(SCOPES),
+    const scopes = await shopifyAdminGraphql<ScopeResult>(SCOPES);
+    const granted = new Set(scopes.currentAppInstallation.accessScopes.map(scope => scope.handle));
+    if (!granted.has('read_orders') && !granted.has('write_orders')) {
+      throw new Error('Shopify app installation is missing the required read_orders permission. Grant read_orders (or write_orders) and reauthorize the app.');
+    }
+    const [orders, localOrders] = await Promise.all([
       shopifyAdminGraphql<Result>(ORDERS, { after: after || null }),
       auth.supabase.from('orders').select('id,shopify_order_gid,order_number,total,currency,payment_records(amount,currency,status,provider_reference),refund_records(amount,currency,status,provider_reference)'),
     ]);
     if (localOrders.error) return json({ error: 'Local payment and refund records could not be read.', diagnostics: { stage: 'database_read', code: localOrders.error.code ?? null, message: String(localOrders.error.message ?? 'Database query failed').slice(0, 400) } }, 503);
-    const granted = new Set(scopes.currentAppInstallation.accessScopes.map(scope => scope.handle));
     let settlement: { status: string; payouts: unknown[]; balanceTransactions: BalanceTx[]; message: string };
     if (!granted.has('read_shopify_payments') && !granted.has('read_shopify_payments_accounts')) {
       settlement = { status: 'access_required', payouts: [], balanceTransactions: [], message: 'Grant read_shopify_payments or read_shopify_payments_accounts to the Shopify app and reauthorize it before settlement records can be read.' };
