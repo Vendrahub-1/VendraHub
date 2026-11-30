@@ -8,15 +8,29 @@ type ShopifyTokenResponse = {
 
 type ShopifyGraphqlResponse<T> = {
   data?: T;
-  errors?: Array<{ message?: string; extensions?: { code?: string } }>;
+  errors?: unknown;
 };
 
 export function safeProviderMessage(value: unknown): string {
   return String(value ?? 'Unknown provider error')
     .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-    .replace(/[\r\n]+/g, ' ')
+    .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[\\r\\n]+/g, ' ')
     .slice(0, 240);
+}
+
+function formatGraphqlErrors(errors: unknown): string[] {
+  if (errors == null) return [];
+  const entries = Array.isArray(errors) ? errors : [errors];
+  return entries.map((entry: unknown) => {
+    if (typeof entry === 'string') return safeProviderMessage(entry);
+    if (entry && typeof entry === 'object') {
+      const value = entry as { message?: unknown; extensions?: { code?: unknown } };
+      const code = typeof value.extensions?.code === 'string' ? '[' + value.extensions.code + '] ' : '';
+      return code + safeProviderMessage(value.message ?? JSON.stringify(entry));
+    }
+    return safeProviderMessage(entry);
+  });
 }
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
@@ -41,7 +55,7 @@ async function getShopifyConfig() {
   ]);
   const domain = rawDomain?.trim().toLowerCase();
 
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
+  if (!domain || !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(domain)) {
     throw new Error("Shopify store domain is missing or invalid.");
   }
   return { domain, clientId, clientSecret };
@@ -130,25 +144,18 @@ export async function shopifyAdminGraphql<T>(
     // Preserve a sanitized provider response when Shopify returns non-JSON.
   }
 
+  const providerErrors = formatGraphqlErrors(payload.errors);
   if (!response.ok) {
-    const providerErrors = (payload.errors ?? []).map(error => {
-      const code = error.extensions?.code ? "[" + error.extensions.code + "] " : "";
-      return code + safeProviderMessage(error.message);
-    });
     const bodyMessage = providerErrors.length
       ? providerErrors.join("; ")
       : safeProviderMessage(rawBody || response.statusText);
     throw new Error("Shopify Admin GraphQL HTTP " + response.status + ": " + bodyMessage);
   }
 
-  if (payload.errors?.length || !payload.data) {
-    const messages = (payload.errors ?? []).map(error => {
-      const code = error.extensions?.code ? "[" + error.extensions.code + "] " : "";
-      return code + safeProviderMessage(error.message ?? "GraphQL error");
-    });
+  if (providerErrors.length || !payload.data) {
     throw new Error(
       "Shopify Admin GraphQL returned an error" +
-      (messages.length ? ": " + messages.join("; ") : " (empty data response)") +
+      (providerErrors.length ? ": " + providerErrors.join("; ") : " (empty data response)") +
       "."
     );
   }
