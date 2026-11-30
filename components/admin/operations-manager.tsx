@@ -358,6 +358,9 @@ export default function OperationsManager({ section, canAssign = true }: { secti
               <div><span>Created</span><strong>{formatDate(detail.createdAt)}</strong></div><div><span>Updated</span><strong>{formatDate(detail.updatedAt)}</strong></div>
             </div>
             <div className="admin-support-message"><strong>Default address</strong><p>{detail.defaultAddress&&typeof detail.defaultAddress==='object'?Object.values(detail.defaultAddress as Row).filter(Boolean).join(', '):'No address returned.'}</p></div>
+            <div className="admin-support-message"><strong>Saved addresses</strong>{(detail.addressesV2 as {nodes?:Row[]}|undefined)?.nodes?.length?(detail.addressesV2 as {nodes:Row[]}).nodes.map((address,index)=><p key={index}>{Object.values(address).filter(Boolean).join(', ')}</p>):<p>No additional addresses.</p>}</div>
+            <div className="admin-support-message"><strong>Recent orders</strong>{(detail.orders as {nodes?:Row[]}|undefined)?.nodes?.length?(detail.orders as {nodes:Row[]}).nodes.map(order=><p key={String(order.id)}>{value(order,'name')} · {formatDate(order.createdAt)} · {statusLabel(value(order,'displayFinancialStatus'))} · {statusLabel(value(order,'displayFulfillmentStatus'))}</p>):<p>No orders recorded.</p>}</div>
+            <div className="admin-support-message"><strong>Customer note</strong><p>{value(detail,'note')}</p></div>
             <div className="admin-support-message"><strong>Tags</strong><p>{Array.isArray(detail.tags)?detail.tags.join(', '):'No tags'}</p></div>
             <p className="admin-products-footnote">This is a private owner-only view. Customer data is fetched on demand and returned with private, no-store caching. Avoid exporting or sharing personal details without a lawful business need.</p>
           </>:<div className="admin-empty"><strong>Select a customer</strong><p>Open an individual record to view full contact and account details.</p></div>}
