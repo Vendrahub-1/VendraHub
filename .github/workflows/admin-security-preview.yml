@@ -1,6 +1,8 @@
 name: VendraHub admin security preview
 
 on:
+  push:
+    branches: [feat/admin-operations-production-readiness]
   pull_request:
     branches: [main]
     paths:
@@ -101,6 +103,12 @@ jobs:
           check_rejected POST /api/admin/pricing/bulk '{"items":[]}'
           check_rejected POST /api/admin/pricing/recommend '{"pricing":{}}'
           check_rejected POST /api/admin/suppliers/cj/quote '{}'
+          check_rejected GET /api/admin/finance/reconciliation
+          check_rejected GET /api/admin/notifications
+          check_rejected PATCH /api/admin/notifications '{}'
+          check_rejected GET /api/admin/settings
+          check_rejected PUT /api/admin/settings '{}'
+          check_rejected POST /api/admin/inventory/adjustments/execute '{}'
           check_rejected GET /api/admin/approvals
           check_rejected POST /api/admin/approvals '{}'
           check_rejected POST /api/admin/assistant '{"messages":[]}'
