@@ -119,7 +119,7 @@ export async function middleware(request: NextRequest) {
       if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
       return NextResponse.redirect(new URL('/admin/login', request.url));
     }
-    if (user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL) {
+    if (user.id !== ADMIN_OWNER_AUTH_USER_ID || user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL || !user.email_confirmed_at) {
       if (pathname.startsWith('/api/')) return NextResponse.json({ error: 'Owner access only.' }, { status: 403 });
       return NextResponse.redirect(new URL('/admin/login?error=not_authorised', request.url));
     }
