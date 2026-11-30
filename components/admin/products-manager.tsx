@@ -6,10 +6,12 @@ type Product = {
  id: string; title: string; handle: string; descriptionHtml: string; vendor: string; productType: string;
  status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED'; publishedAt: string | null; tags: string[];
  featuredImage: { url: string; altText: string | null } | null;
- variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean }> };
+ options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
+ variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
 };
-type ProductForm = { title: string; description: string; vendor: string; productType: string; price: string; sku: string; imageUrl: string; tags: string };
-const emptyForm: ProductForm = { title: '', description: '', vendor: 'VendraHub', productType: '', price: '', sku: '', imageUrl: '', tags: '' };
+type ProductVariantForm = { id: string; title: string; price: string; sku: string };
+type ProductForm = { title: string; description: string; vendor: string; productType: string; price: string; sku: string; imageUrl: string; tags: string; variants: ProductVariantForm[] };
+const emptyForm: ProductForm = { title: '', description: '', vendor: 'VendraHub', productType: '', price: '', sku: '', imageUrl: '', tags: '', variants: [] };
 const statuses = ['ALL', 'ACTIVE', 'DRAFT', 'ARCHIVED'] as const;
 
 export default function ProductsManager() {
@@ -43,7 +45,7 @@ export default function ProductsManager() {
  const openEdit = (product: Product) => {
   const variant = product.variants.nodes[0];
   setEditing(product); setCreating(false);
-  setForm({ title: product.title, description: product.descriptionHtml.replace(/<[^>]*>/g, ' '), vendor: product.vendor, productType: product.productType, price: variant?.price ?? '', sku: variant?.sku ?? '', imageUrl: product.featuredImage?.url ?? '', tags: product.tags.join(', ') });
+  setForm({ title: product.title, description: product.descriptionHtml.replace(/<[^>]*>/g, ' '), vendor: product.vendor, productType: product.productType, price: variant?.price ?? '', sku: variant?.sku ?? '', imageUrl: '', tags: product.tags.join(', '), variants: product.variants.nodes.map(item => ({ id: item.id, title: item.title, price: item.price, sku: item.sku ?? '' })) });
   setNotice('');
  };
  const closeForm = () => { if (!saving) { setCreating(false); setEditing(null); } };
@@ -51,7 +53,7 @@ export default function ProductsManager() {
 
  async function save(event: React.FormEvent<HTMLFormElement>) {
   event.preventDefault(); setSaving(true); setError(''); setNotice('');
-  const payload = { title: form.title, description: form.description, vendor: form.vendor, productType: form.productType, price: form.price, sku: form.sku, imageUrl: form.imageUrl, tags: form.tags.split(',').map(tag => tag.trim()).filter(Boolean) };
+  const payload = { title: form.title, description: form.description, vendor: form.vendor, productType: form.productType, price: form.price, sku: form.sku, imageUrl: form.imageUrl, tags: form.tags.split(',').map(tag => tag.trim()).filter(Boolean), ...(editing ? { variants: form.variants.map(variant => ({ id: variant.id, price: variant.price, sku: variant.sku })) } : {}) };
   try {
    const response = await fetch(editing ? '/api/admin/products/' + encodeURIComponent(editing.id) : '/api/admin/products', { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
    const data = await response.json();
@@ -95,14 +97,14 @@ export default function ProductsManager() {
   {notice && <p className="admin-products-notice" role="status">{notice}</p>}
   {error && <p className="admin-products-error" role="alert">{error}</p>}
   {(creating || editing) && <form className="admin-card admin-product-form" onSubmit={save}>
-   <div className="card-heading"><div><h3>{editing ? 'Edit product' : 'Add a product'}</h3><p>{editing ? 'Changes are saved to Shopify.' : 'New products are saved as drafts first.'}</p></div><button type="button" className="admin-products-secondary" onClick={closeForm} disabled={saving}>Close</button></div>
+   <div className="card-heading"><div><h3>{editing ? 'Edit product' : 'Add a product'}</h3><p>{editing ? 'Product details and all listed variant prices/SKUs are saved to Shopify.' : 'New products are saved as drafts first.'}</p></div><button type="button" className="admin-products-secondary" onClick={closeForm} disabled={saving}>Close</button></div>
    <div className="admin-product-form-grid">
     <label>Product title *<input required minLength={2} maxLength={255} value={form.title} onChange={event => setField('title', event.target.value)} /></label>
     <label>Vendor / brand<input maxLength={255} value={form.vendor} onChange={event => setField('vendor', event.target.value)} /></label>
     <label>Category / product type<input maxLength={255} value={form.productType} onChange={event => setField('productType', event.target.value)} /></label>
-    <label>Price *<input required type="number" min="0" step="0.01" value={form.price} onChange={event => setField('price', event.target.value)} /></label>
-    <label>SKU<input maxLength={100} value={form.sku} onChange={event => setField('sku', event.target.value)} /></label>
-    <label>Product image URL (HTTPS)<input type="url" value={form.imageUrl} onChange={event => setField('imageUrl', event.target.value)} placeholder="https://…" /></label>
+    {!editing && <><label>Initial variant price *<input required type="number" min="0" step="0.01" value={form.price} onChange={event => setField('price', event.target.value)} /></label><label>Initial variant SKU<input maxLength={100} value={form.sku} onChange={event => setField('sku', event.target.value)} /></label></>}
+    {editing && <div className="admin-product-description"><strong>Variant prices and SKUs</strong><p>Each existing variant is saved together. Shopify rejects the whole variant batch if one row is invalid.</p>{form.variants.map((variant, index) => <div key={variant.id} className="admin-product-form-grid"><label>{variant.title} — price *<input required type="number" min="0" step="0.01" value={variant.price} onChange={event => setForm(current => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, price: event.target.value } : item) }))} /></label><label>{variant.title} — SKU<input maxLength={100} value={variant.sku} onChange={event => setForm(current => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, sku: event.target.value } : item) }))} /></label></div>)}</div>}
+    <label>Additional product image URL (HTTPS)<input type="url" value={form.imageUrl} onChange={event => setField('imageUrl', event.target.value)} placeholder="https://…" /></label>
     <label className="admin-product-description">Description<textarea rows={5} maxLength={10000} value={form.description} onChange={event => setField('description', event.target.value)} /></label>
     <label>Tags (comma separated)<input value={form.tags} onChange={event => setField('tags', event.target.value)} placeholder="new, featured, clothing" /></label>
    </div>
