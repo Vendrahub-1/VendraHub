@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
       shopifyAdminGraphql<Result>(ORDERS, { after: after || null }),
       auth.supabase.from('orders').select('id,shopify_order_gid,order_number,total,currency,payment_records(amount,currency,status,provider_reference),refund_records(amount,currency,status,provider_reference)'),
     ]);
-    if (localOrders.error) return json({ error: 'Local payment and refund records could not be read under the current database policy.' }, 503);
+    if (localOrders.error) return json({ error: 'Local payment and refund records could not be read.', diagnostics: { stage: 'database_read', code: localOrders.error.code ?? null, message: String(localOrders.error.message ?? 'Database query failed').slice(0, 400) } }, 503);
     const granted = new Set(scopes.currentAppInstallation.accessScopes.map(scope => scope.handle));
     let settlement: { status: string; payouts: unknown[]; balanceTransactions: BalanceTx[]; message: string };
     if (!granted.has('read_shopify_payments') && !granted.has('read_shopify_payments_accounts')) {
@@ -70,8 +70,9 @@ export async function GET(request: NextRequest) {
         settlement = payoutData.shopifyPaymentsAccount
           ? { status: 'available', payouts: payoutData.shopifyPaymentsAccount.payouts.nodes, balanceTransactions: payoutData.shopifyPaymentsAccount.balanceTransactions.nodes, message: payoutData.shopifyPaymentsAccount.activated ? 'Shopify Payments payout and balance transaction records loaded.' : 'Shopify Payments account is not activated.' }
           : { status: 'unavailable', payouts: [], balanceTransactions: [], message: 'Shopify Payments account is not available for this store.' };
-      } catch {
-        settlement = { status: 'unavailable', payouts: [], balanceTransactions: [], message: 'Shopify Payments settlement records could not be loaded.' };
+      } catch (settlementError) {
+        const diagnostic = settlementError instanceof Error ? settlementError.message : String(settlementError);
+        settlement = { status: 'unavailable', payouts: [], balanceTransactions: [], message: `Shopify Payments settlement query failed: ${diagnostic.slice(0, 400)}` };
       }
     }
 
@@ -123,7 +124,8 @@ export async function GET(request: NextRequest) {
       note: 'No amounts are inferred. Missing local records are shown as exceptions; Shopify Payments balance transactions and payouts are separate settlement evidence.',
     });
   } catch (error) {
-    console.error('Financial reconciliation failed:', error instanceof Error ? error.message : String(error));
-    return json({ error: 'Financial reconciliation could not be completed. Check Shopify order access and database permissions.' }, 502);
+    const diagnostic = error instanceof Error ? error.message : String(error);
+    console.error('Financial reconciliation failed:', diagnostic);
+    return json({ error: 'Financial reconciliation could not be completed.', diagnostics: { stage: 'shopify_or_database', message: diagnostic.slice(0, 500) } }, 502);
   }
 }
