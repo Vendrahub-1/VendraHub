@@ -153,8 +153,54 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
  const auth = await ownerSession(); if ('response' in auth) return auth.response;
  const { id } = await params;
  if (!/^gid:\/\/shopify\/Product\/\d+$/.test(id)) return json({ error: 'Invalid Shopify product ID.' }, 400);
- let action: string;
- try { action = (await request.json()).action; } catch { return json({ error: 'A valid action is required.' }, 400); }
+ let body: Record<string, unknown>;
+ try { body = await request.json(); } catch { return json({ error: 'A valid JSON body is required.' }, 400); }
+ const action = typeof body.action === 'string' ? body.action : '';
+ if (action === 'create-option') {
+  const optionName = typeof body.optionName === 'string' ? body.optionName.trim() : '';
+  const values = Array.isArray(body.values) ? [...new Set(body.values.filter((value): value is string => typeof value === 'string').map(value => value.trim()).filter(Boolean))] : [];
+  if (optionName.length < 1 || optionName.length > 100 || values.length < 2 || values.length > 100 || values.some(value => value.length > 100)) return json({ error: 'Provide an option name and at least two unique values (maximum 100).' }, 400);
+  try {
+   const productState = await shopifyAdminGraphql<{ product: { options: Array<{ id: string; name: string; position: number }> } | null }>(`query VendraHubProductOptions($id: ID!) { product(id: $id) { options { id name position } } }`, { id });
+   if (!productState.product) return json({ error: 'Product was not found.' }, 404);
+   const existing = productState.product.options.find(option => option.name.toLowerCase() === optionName.toLowerCase());
+   if (existing) return json({ error: 'An option with that name already exists. Add values to the existing option in Shopify first.' }, 409);
+   const position = productState.product.options.filter(option => option.name.toLowerCase() !== 'title').length + 1;
+   const created = await shopifyAdminGraphql<{ productOptionsCreate: { product: { id: string } | null; userErrors: Array<{ message: string }> } }>(`
+    mutation VendraHubCreateProductOption($productId: ID!, $options: [OptionCreateInput!]!, $variantStrategy: ProductOptionCreateVariantStrategy) {
+     productOptionsCreate(productId: $productId, options: $options, variantStrategy: $variantStrategy) { product { id } userErrors { field message } }
+    }`, { productId: id, options: [{ name: optionName, position, values: values.map(name => ({ name })) }], variantStrategy: 'CREATE' });
+   if (created.productOptionsCreate.userErrors.length) return json({ error: created.productOptionsCreate.userErrors.map(item => item.message).join(' ') }, 422);
+   await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: 'product.option_created', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { optionName, valueCount: values.length } });
+   return json({ success: true, message: `Option "${optionName}" created with ${values.length} values. Shopify generated the initial variants.` });
+  } catch (error) {
+   console.error('Shopify product option creation failed:', error instanceof Error ? error.message : String(error));
+   return json({ error: 'Could not create the product option. Verify Shopify variant-write permissions.' }, 502);
+  }
+ }
+ if (action === 'add-variant') {
+  const priceValue = Number(body.price);
+  const skuValue = typeof body.sku === 'string' ? body.sku.trim() : '';
+  const optionValues = Array.isArray(body.optionValues) ? body.optionValues : [];
+  if (!Number.isFinite(priceValue) || priceValue < 0 || priceValue > 1000000000 || skuValue.length > 100) return json({ error: 'Enter a valid variant price and SKU.' }, 400);
+  try {
+   const productState = await shopifyAdminGraphql<{ product: { options: Array<{ id: string; name: string }> } | null }>(`query VendraHubProductOptions($id: ID!) { product(id: $id) { options { id name } } }`, { id });
+   if (!productState.product) return json({ error: 'Product was not found.' }, 404);
+   const allowed = new Map(productState.product.options.filter(option => option.name.toLowerCase() !== 'title').map(option => [option.id, option.name]));
+   const normalized = optionValues.filter((item): item is { optionId: string; value: string } => Boolean(item && typeof item === 'object' && typeof (item as { optionId?: unknown }).optionId === 'string' && typeof (item as { value?: unknown }).value === 'string')).map(item => ({ optionId: item.optionId, name: item.value.trim() }));
+   if (!allowed.size || normalized.length !== allowed.size || normalized.some(item => !allowed.has(item.optionId) || !item.name || item.name.length > 100)) return json({ error: 'Select one valid value for every product option before adding a variant.' }, 400);
+   const created = await shopifyAdminGraphql<{ productVariantsBulkCreate: { productVariants: Array<{ id: string; title: string }>; userErrors: Array<{ message: string }> } }>(`
+    mutation VendraHubAddVariant($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+     productVariantsBulkCreate(productId: $productId, variants: $variants) { productVariants { id title } userErrors { field message } }
+    }`, { productId: id, variants: [{ price: priceValue.toFixed(2), inventoryItem: { sku: skuValue || null, tracked: true }, optionValues: normalized }] });
+   if (created.productVariantsBulkCreate.userErrors.length) return json({ error: created.productVariantsBulkCreate.userErrors.map(item => item.message).join(' ') }, 422);
+   await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: 'product.variant_created', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { sku: skuValue, variantCount: created.productVariantsBulkCreate.productVariants.length } });
+   return json({ success: true, variants: created.productVariantsBulkCreate.productVariants, message: 'Product variant created.' }, 201);
+  } catch (error) {
+   console.error('Shopify product variant creation failed:', error instanceof Error ? error.message : String(error));
+   return json({ error: 'Could not create the variant. Verify Shopify variant-write permissions and option values.' }, 502);
+  }
+ }
  if (action !== 'publish' && action !== 'unpublish') return json({ error: 'Unsupported product action.' }, 400);
  try {
   const publications = await shopifyAdminGraphql<{ publications: { nodes: Array<{ id: string; name: string }> } }>(PUBLISH_QUERY);
