@@ -1,0 +1,122 @@
+name: VendraHub admin security preview
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/api/admin/**'
+      - 'app/admin/**'
+      - 'lib/admin/**'
+      - 'middleware.ts'
+      - '.github/workflows/admin-security-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vendrahub-admin-security-preview
+  cancel-in-progress: true
+
+jobs:
+  build-and-unauthenticated-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out proposed admin security changes
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript verification
+        run: npx tsc --noEmit
+
+      - name: Verify vinext compatibility
+        run: npx --yes vinext check
+
+      - name: Initialize isolated Cloudflare preview build
+        env:
+          CF_WORKER_NAME: vendrahub
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CUSTOMER_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || (echo "::error::Missing CLOUDFLARE_CUSTOMER_API_TOKEN repository secret" && exit 1)
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "::error::Missing CLOUDFLARE_ACCOUNT_ID repository secret" && exit 1)
+          npx --yes vinext init --platform=cloudflare --name=vendrahub --cdn-cache=none --data-cache=none --image-optimization=none --no-prerender --force
+          node scripts/prepare-cloudflare-vinext.mjs
+
+      - name: Deploy isolated admin security preview
+        id: deploy
+        env:
+          CF_WORKER_NAME: vendrahub
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CUSTOMER_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          npx @vinext/cloudflare previews deploy --preview-name admin-security 2>&1 | tee admin-security-preview.log
+          PREVIEW_URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev' admin-security-preview.log | head -n 1)"
+          if [ -z "$PREVIEW_URL" ]; then
+            echo "::error::Cloudflare did not print a preview URL."
+            exit 1
+          fi
+          echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Verify unauthenticated requests are rejected
+        env:
+          PREVIEW_URL: ${{ steps.deploy.outputs.preview_url }}
+        run: |
+          set -euo pipefail
+          page_status="$(curl -sS -L --max-redirs 5 -o /tmp/admin-login.html -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "$PREVIEW_URL/admin/login")"
+          echo "Admin login page: HTTP $page_status"
+          test "$page_status" = "200"
+
+          check_rejected() {
+            method="$1"
+            path="$2"
+            body="${3:-}"
+            args=(-sS -o /tmp/admin-security-response.json -w '%{http_code}' -X "$method" "$PREVIEW_URL$path")
+            if [ -n "$body" ]; then args+=(-H 'Content-Type: application/json' --data "$body"); fi
+            status="$(curl "${args[@]}")"
+            echo "$method $path => HTTP $status"
+            case "$status" in 401|403|302) ;; *) echo "::error::Unauthenticated request was not rejected: $method $path ($status)"; cat /tmp/admin-security-response.json; exit 1 ;; esac
+          }
+
+          check_rejected GET /api/admin/session
+          check_rejected GET /api/admin/dashboard
+          check_rejected GET /api/admin/products
+          check_rejected POST /api/admin/products '{"title":"Unauthorized test","price":"1"}'
+          check_rejected GET /api/admin/orders
+          check_rejected GET /api/admin/customers
+          check_rejected GET /api/admin/inventory
+          check_rejected GET /api/admin/support
+          check_rejected GET /api/admin/shopify/connection
+          check_rejected GET /api/admin/exchange-rates
+          check_rejected POST /api/admin/pricing '{"price":1}'
+          check_rejected POST /api/admin/pricing/bulk '{"items":[]}'
+          check_rejected POST /api/admin/pricing/recommend '{"pricing":{}}'
+          check_rejected POST /api/admin/suppliers/cj/quote '{}'
+          check_rejected GET /api/admin/approvals
+          check_rejected POST /api/admin/approvals '{}'
+          check_rejected POST /api/admin/assistant '{"messages":[]}'
+          check_rejected GET /api/admin/recovery-password
+          check_rejected POST /api/admin/recovery-password '{"password":"not-a-real-password"}'
+
+      - name: Publish preview details
+        if: success()
+        env:
+          PREVIEW_URL: ${{ steps.deploy.outputs.preview_url }}
+        run: |
+          {
+            echo "## VendraHub admin security preview"
+            echo ""
+            echo "Preview: $PREVIEW_URL"
+            echo ""
+            echo "TypeScript, vinext compatibility, and unauthenticated admin API rejection checks passed."
+            echo "Authenticated owner/AAL2 tests still require a dedicated non-production owner test session."
+          } >> "$GITHUB_STEP_SUMMARY"

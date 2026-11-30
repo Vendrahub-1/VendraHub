@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ADMIN_OWNER_AUTH_USER_ID, ADMIN_OWNER_EMAIL } from '@/lib/admin/owner-identity';
 import { notFound, redirect } from 'next/navigation';
 import AdminWorkspace from '@/components/admin/admin-workspace';
 import ProductsManager from '@/components/admin/products-manager';
@@ -43,7 +44,7 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user || user.email?.toLowerCase() !== 'vendrahub@hotmail.com') redirect('/admin/login');
+  if (!user || user.id !== ADMIN_OWNER_AUTH_USER_ID || user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL || !user.email_confirmed_at) redirect('/admin/login');
   const { data: assurance } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (assurance?.currentLevel !== 'aal2') redirect('/admin/mfa');
   const [{ data: profile }, { data: roles }] = await Promise.all([

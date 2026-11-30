@@ -1,4 +1,5 @@
 'use client';
+import { ADMIN_OWNER_AUTH_USER_ID, ADMIN_OWNER_EMAIL } from '@/lib/admin/owner-identity';
 
 import { FormEvent, useState } from 'react';
 import Image from 'next/image';
@@ -6,7 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
-const OWNER_EMAIL = 'vendrahub@hotmail.com';
+const OWNER_EMAIL = ADMIN_OWNER_EMAIL;
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -35,7 +36,7 @@ export default function AdminLoginPage() {
         throw signInError;
       }
       if (!data.user) throw new Error('Supabase did not return an authenticated user.');
-      if (data.user.email?.toLowerCase() !== OWNER_EMAIL) {
+      if (data.user.id !== ADMIN_OWNER_AUTH_USER_ID || data.user.email?.toLowerCase() !== OWNER_EMAIL || !data.user.email_confirmed_at) {
         await supabase.auth.signOut();
         throw new Error('This account is not the designated VendraHub owner account.');
       }
