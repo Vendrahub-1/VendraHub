@@ -2,7 +2,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextRequest, NextResponse } from 'next/server';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/lib/supabase/config';
 import { ADMIN_RECOVERY_COOKIE, verifyAdminRecoveryProof } from '@/lib/admin-recovery';
-import { ADMIN_ADMIN_OWNER_AUTH_USER_ID, ADMIN_ADMIN_OWNER_EMAIL } from '@/lib/admin/owner-identity';
+import { ADMIN_OWNER_AUTH_USER_ID, ADMIN_OWNER_EMAIL } from '@/lib/admin/owner-identity';
 
 
 export async function middleware(request: NextRequest) {
