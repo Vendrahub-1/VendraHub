@@ -27,7 +27,7 @@ const secondarySections = [
 function NavigationLinks({ items, active, onNavigate }: { items: typeof primarySections; active: string; onNavigate: () => void }) {
   return <>{items.map((item, index) => <Link key={item.id} href={item.href as Route} onClick={onNavigate} className={active === item.id ? 'active' : ''} aria-current={active === item.id ? 'page' : undefined}><span className="nav-dot">{String(index + 1).padStart(2, '0')}</span>{item.label}</Link>)}</>;
 }
-export default function AdminWorkspace({ active, title, children }: { active: string; title: string; children: React.ReactNode }) {
+export default function AdminWorkspace({ active, title, children, supportOnly = false }: { active: string; title: string; children: React.ReactNode; supportOnly?: boolean }) {
   const isDashboard = active === 'overview';
   const [menuOpen, setMenuOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -46,16 +46,16 @@ export default function AdminWorkspace({ active, title, children }: { active: st
     <aside id="admin-navigation-drawer" className={'admin-sidebar admin-sidebar-drawer' + (menuOpen ? ' is-open' : '')} aria-label="Admin sidebar" aria-hidden={!menuOpen}>
       <Link href="/admin" className="admin-brand" onClick={() => setMenuOpen(false)}><Image src="/vendrahub-icon.svg" alt="VendraHub" width={44} height={44} priority className="admin-brand-icon" /><span><strong>VendraHub</strong><small>ADMIN CONSOLE</small></span></Link>
       <button type="button" className="admin-drawer-close" onClick={() => setMenuOpen(false)} aria-label="Close sidebar">×</button>
-      <div className="sidebar-label sidebar-secondary-label">MORE WORKSPACES</div><nav aria-label="Secondary admin navigation" className="admin-nav admin-secondary-nav"><NavigationLinks items={secondarySections} active={active} onNavigate={() => setMenuOpen(false)} /></nav>
-      <div className="sidebar-bottom"><span className="status-dot" /> Protected owner session <small>Authenticator verification required</small></div>
+      <div className="sidebar-label sidebar-secondary-label">{supportOnly ? 'SUPPORT WORKSPACE' : 'MORE WORKSPACES'}</div><nav aria-label="Secondary admin navigation" className="admin-nav admin-secondary-nav"><NavigationLinks items={supportOnly ? secondarySections.filter(item => item.id === 'support') : secondarySections} active={active} onNavigate={() => setMenuOpen(false)} /></nav>
+      <div className="sidebar-bottom"><span className="status-dot" /> {supportOnly ? 'Protected support session' : 'Protected owner session'} <small>Authenticator verification required</small></div>
     </aside>
     {aiOpen && <><button className="admin-drawer-backdrop admin-ai-backdrop" aria-label="Close AI Assistant" onClick={() => setAiOpen(false)} /><aside className="admin-ai-drawer" role="dialog" aria-modal="true" aria-label="VendraHub AI Assistant"><div className="admin-ai-drawer-header"><div><span className="topbar-overline">VENDRAHUB INTELLIGENCE</span><strong>AI Assistant</strong></div><button type="button" onClick={() => setAiOpen(false)} aria-label="Close AI Assistant">×</button></div><div className="admin-ai-drawer-content"><AiOperationsAssistant /></div></aside></>}
     <div className="admin-main"><header className="admin-topbar">
       <div className="admin-topbar-title"><button type="button" className="admin-menu-trigger" onClick={() => { setAiOpen(false); setMenuOpen(true); }} aria-expanded={menuOpen} aria-controls="admin-navigation-drawer" aria-label="Open sidebar menu"><span aria-hidden="true">☰</span><span>Menu</span></button><div><span className="topbar-overline">VENDRAHUB / ADMIN</span><strong>{title}</strong></div></div>
-      <div className="topbar-actions">{isDashboard && <><Link className="admin-notification-entry" href="/admin/notifications" aria-label="Open notifications"><span aria-hidden="true">🔔</span><span>Notifications</span></Link><button type="button" className="admin-ai-entry" onClick={() => { setMenuOpen(false); setAiOpen(true); }} aria-expanded={aiOpen}>✦ AI Assistant</button></>}<AdminPwaControls />{isDashboard && <span className="preview-chip">OWNER WORKSPACE</span>}<SignOutButton /><a href="https://admin.shopify.com/store/vendrahub-store" target="_blank" rel="noreferrer">Shopify Admin ↗</a></div>
+      <div className="topbar-actions">{!supportOnly && isDashboard && <><Link className="admin-notification-entry" href="/admin/notifications" aria-label="Open notifications"><span aria-hidden="true">🔔</span><span>Notifications</span></Link><button type="button" className="admin-ai-entry" onClick={() => { setMenuOpen(false); setAiOpen(true); }} aria-expanded={aiOpen}>✦ AI Assistant</button></>}{!supportOnly && <AdminPwaControls />}{!supportOnly && isDashboard && <span className="preview-chip">OWNER WORKSPACE</span>}<SignOutButton />{!supportOnly && <a href="https://admin.shopify.com/store/vendrahub-store" target="_blank" rel="noreferrer">Shopify Admin ↗</a>}</div>
     </header><div className="admin-content">{children}</div></div>
-    <nav className="admin-bottom-nav" aria-label="Main admin navigation">
+    {!supportOnly && <nav className="admin-bottom-nav" aria-label="Main admin navigation">
       {primarySections.map((item) => <Link key={item.id} href={item.href as Route} className={active === item.id ? "active" : ""} aria-current={active === item.id ? "page" : undefined}><span className="admin-bottom-nav-icon" aria-hidden="true">{item.id === "overview" ? "⌂" : item.id === "orders" ? "▤" : "◇"}</span><span>{item.label}</span></Link>)}
-    </nav>
+    </nav>}
   </main>;
 }
