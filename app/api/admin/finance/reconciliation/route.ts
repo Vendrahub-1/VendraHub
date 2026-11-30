@@ -14,7 +14,7 @@ type Order = {
 };
 type Result = { orders: { nodes: Order[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
 type ScopeResult = { currentAppInstallation: { accessScopes: Array<{ handle: string }> } };
-type PayoutResult = { shopifyPaymentsAccount: null | { activated: boolean; defaultCurrency: string; payouts: { nodes: Array<{ id: string; issuedAt: string; status: string; transactionType: string; externalTraceId: string | null; net: Money }> } } };
+type PayoutResult = { shopifyPaymentsAccount: null | { activated: boolean; defaultCurrency: string; payouts: { nodes: Array<{ id: string; issuedAt: string; status: string; transactionType: string; externalTraceId: string | null; net: Money }> }; balanceTransactions: { nodes: Array<{ id: string; type: string; amount: Money; fee: Money; net: Money; transactionDate: string; test: boolean; sourceType: string | null; sourceId: string | null; sourceOrderTransactionId: string | null; associatedOrder: { id: string } | null; associatedPayout: { id: string | null; status: string | null } }> } } };
 
 const SCOPES = 'query VendraHubReconciliationScopes { currentAppInstallation { accessScopes { handle } } }';
 const ORDERS = `query VendraHubReconciliationOrders($after: String) {
@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
       .select('id,shopify_order_gid,order_number,total,currency,payment_records(amount,currency,status,provider_reference),refund_records(amount,currency,status,provider_reference)');
     if (localOrders.error) return json({ error: 'Local payment and refund records could not be read under the current database policy.' }, 503);
     const localByShopifyId = new Map((localOrders.data ?? []).filter((row: any) => row.shopify_order_gid).map((row: any) => [row.shopify_order_gid, row]));
-    const matches = orders.orders.nodes.map(order => {
+    const settlementByOrder = new Map<string, Array<any>>();\n    const matches = orders.orders.nodes.map(order => {
       const local: any = localByShopifyId.get(order.id);
       const successfulPayments = order.transactions.filter(t => ['SALE','CAPTURE'].includes(t.kind) && t.status === 'SUCCESS');
       const successfulRefunds = order.transactions.filter(t => t.kind === 'REFUND' && t.status === 'SUCCESS');
@@ -70,13 +70,13 @@ export async function GET(request: NextRequest) {
         shopifyRefunded: providerRefunded, localRecordedRefunds: hasLocal ? localRefunded : null,
         paymentMatch: paymentMatched ? 'matched' : hasLocal ? 'discrepancy' : 'local_record_missing',
         refundMatch: refundMatched ? 'matched' : hasLocal ? 'discrepancy' : 'local_record_missing',
-        transactionCount: order.transactions.length, refundCount: order.refunds.length,
+        settlementTransactions: (settlementByOrder.get(order.id) ?? []).length,\n        transactionCount: order.transactions.length, refundCount: order.refunds.length,
       };
     });
 
-    let settlement: { status: string; payouts: unknown[]; message: string };
+    let settlement: { status: string; payouts: unknown[]; balanceTransactions: unknown[]; message: string };
     if (!granted.has('read_shopify_payments') && !granted.has('read_shopify_payments_accounts')) {
-      settlement = { status: 'access_required', payouts: [], message: 'Grant read_shopify_payments or read_shopify_payments_accounts to the Shopify app and reauthorize it before settlement records can be read.' };
+      settlement = { status: 'access_required', payouts: [], balanceTransactions: [], message: 'Grant read_shopify_payments or read_shopify_payments_accounts to the Shopify app and reauthorize it before settlement records can be read.' };
     } else {
       try {
         const payoutData = await shopifyAdminGraphql<PayoutResult>(PAYOUTS);
@@ -84,7 +84,7 @@ export async function GET(request: NextRequest) {
           ? { status: 'available', payouts: payoutData.shopifyPaymentsAccount.payouts.nodes, message: payoutData.shopifyPaymentsAccount.activated ? 'Shopify Payments payout records loaded.' : 'Shopify Payments account is not activated.' }
           : { status: 'unavailable', payouts: [], message: 'Shopify Payments account is not available for this store.' };
       } catch {
-        settlement = { status: 'unavailable', payouts: [], message: 'Shopify Payments settlement records could not be loaded.' };
+        settlement = { status: 'unavailable', payouts: [], balanceTransactions: [], message: 'Shopify Payments settlement records could not be loaded.' };
       }
     }
     return json({
