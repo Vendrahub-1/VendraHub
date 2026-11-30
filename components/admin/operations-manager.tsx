@@ -98,7 +98,7 @@ function formatDate(input: unknown) {
   return Number.isNaN(date.getTime()) ? input : date.toLocaleString();
 }
 
-export default function OperationsManager({ section }: { section: Section }) {
+export default function OperationsManager({ section, canAssign = true }: { section: Section; canAssign?: boolean }) {
   const cfg = config[section];
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -444,11 +444,11 @@ export default function OperationsManager({ section }: { section: Section }) {
                   <div><span>Last updated</span><strong>{formatDate(selectedTicket.updated_at)}</strong></div>
                   <div><span>Ticket ID</span><strong>{value(selectedTicket, 'id')}</strong></div>
                 </div>
-                <label className="admin-support-status-control">Assign to staff
+                {canAssign ? <label className="admin-support-status-control">Assign to staff
                   <select value={value(selectedTicket,'assigned_to')==='—'?'':value(selectedTicket,'assigned_to')} onChange={event=>void assignTicket(String(selectedTicket.id),event.target.value)}>
                     <option value="">Unassigned</option>{assignees.map(person=><option key={String(person.user_id)} value={String(person.user_id)}>{value(person,'display_name')==='—'?'Administrator':value(person,'display_name')}</option>)}
                   </select>
-                </label>
+                </label> : <div className="admin-support-meta"><div><span>Assigned to</span><strong>{value(assignees.find(person=>String(person.user_id)===String(selectedTicket.assigned_to))??{},'display_name')}</strong></div></div>}
                 <label className="admin-support-status-control">Update case status
                   <select
                     value={value(selectedTicket, 'status')}
