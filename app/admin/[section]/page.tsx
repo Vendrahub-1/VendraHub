@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import AdminWorkspace from '@/components/admin/admin-workspace';
 import ProductsManager from '@/components/admin/products-manager';
 import OperationsManager from '@/components/admin/operations-manager';
+import InventoryManager from '@/components/admin/inventory-manager';
 import OrdersManager from '@/components/admin/orders-manager';
 import ApprovalsManager from '@/components/admin/approvals-manager';
 import AiOperationsAssistant from '@/components/admin/ai-operations-assistant';
@@ -76,6 +77,8 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
       </section>
       {section === 'products' ? (
         <ProductsManager />
+      ) : section === 'inventory' ? (
+        <InventoryManager />
       ) : section === 'orders' ? (
         <OrdersManager />
       ) : ['customers', 'inventory', 'support'].includes(section) ? (
