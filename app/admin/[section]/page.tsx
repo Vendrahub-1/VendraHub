@@ -22,11 +22,11 @@ const pageConfig: Record<string, {
   products: { title: 'Products', description: 'Catalogue, variants, pricing, product approval and publication.', table: 'products', columns: [{ key: 'title', label: 'Product' }, { key: 'vendor', label: 'Brand / vendor' }, { key: 'product_type', label: 'Category' }, { key: 'status', label: 'Status' }] },
   orders: { title: 'Orders', description: 'Review orders, payment status, returns and fulfilment.', table: 'orders', columns: [{ key: 'order_number', label: 'Order' }, { key: 'currency', label: 'Currency' }, { key: 'total', label: 'Total' }, { key: 'payment_status', label: 'Payment' }, { key: 'fulfillment_status', label: 'Fulfilment' }] },
   approvals: { title: 'Approvals', description: 'Review high-risk product and order proposals before any separate execution step.' },
-  customers: { title: 'Customers', description: 'Customer account totals and privacy-conscious account operations.', table: 'customers', columns: [{ key: 'first_name', label: 'First name' }, { key: 'last_name', label: 'Last name' }, { key: 'country', label: 'Country' }, { key: 'customer_status', label: 'Status' }] },
+  customers: { title: 'Customers', description: 'Search Shopify customer records and review private account details under owner-only access.', table: 'customers', columns: [{ key: 'first_name', label: 'First name' }, { key: 'last_name', label: 'Last name' }, { key: 'country', label: 'Country' }, { key: 'customer_status', label: 'Status' }] },
   suppliers: { title: 'Suppliers', description: 'Connection health, supplier catalogue and order readiness.', table: 'supplier_connections', columns: [{ key: 'supplier_code', label: 'Supplier' }, { key: 'integration_method', label: 'Connection method' }, { key: 'connection_status', label: 'Status' }, { key: 'last_checked_at', label: 'Last checked' }] },
   inventory: { title: 'Inventory', description: 'Review Shopify variant availability, stock tracking and inventory visibility.', table: 'inventory_items', orderBy: 'checked_at', columns: [{ key: 'variant_id', label: 'Variant' }, { key: 'available_quantity', label: 'Available' }, { key: 'supplier_reported', label: 'Supplier reported' }, { key: 'checked_at', label: 'Last checked' }] },
   finance: { title: 'Sales & Finance', description: 'Sales records and currency-aware financial reporting.', table: 'sales_records', orderBy: 'recorded_at', columns: [{ key: 'order_id', label: 'Order reference' }, { key: 'gross_sales', label: 'Gross sales' }, { key: 'currency', label: 'Currency' }, { key: 'recorded_at', label: 'Recorded' }] },
-  support: { title: 'Customer Support', description: 'Review customer issues and update support ticket status.', table: 'support_tickets', columns: [{ key: 'subject', label: 'Subject' }, { key: 'status', label: 'Status' }, { key: 'created_at', label: 'Created' }] },
+  support: { title: 'Customer Support', description: 'Assign cases, manage resolution status, reply to customers and keep private internal notes.', table: 'support_tickets', columns: [{ key: 'subject', label: 'Subject' }, { key: 'status', label: 'Status' }, { key: 'created_at', label: 'Created' }] },
   staff: { title: 'Staff & Access', description: 'Administrator identities, assigned roles and access posture.', table: 'admin_profiles', columns: [{ key: 'display_name', label: 'Administrator' }, { key: 'staff_status', label: 'Staff status' }, { key: 'created_at', label: 'Added' }] },
   notifications: { title: 'Notifications', description: 'System alerts and operational notices.', table: 'system_alerts', columns: [{ key: 'source', label: 'Source' }, { key: 'severity', label: 'Severity' }, { key: 'message', label: 'Message' }, { key: 'created_at', label: 'Created' }] },
   reports: { title: 'Reports & Analytics', description: 'Verified sales records, activity and operational reporting.', table: 'sales_records', columns: [{ key: 'order_id', label: 'Order reference' }, { key: 'gross_sales', label: 'Gross sales' }, { key: 'currency', label: 'Currency' }, { key: 'recorded_at', label: 'Recorded' }] },
@@ -48,14 +48,18 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user || user.id !== ADMIN_OWNER_AUTH_USER_ID || user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL || !user.email_confirmed_at) redirect('/admin/login');
+  if (!user || !user.email_confirmed_at) redirect('/admin/login');
   const { data: assurance } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (assurance?.currentLevel !== 'aal2') redirect('/admin/mfa');
-  const [{ data: profile }, { data: roles }] = await Promise.all([
+  const isOwner = user.id === ADMIN_OWNER_AUTH_USER_ID && user.email?.toLowerCase() === ADMIN_OWNER_EMAIL;
+  const [{ data: profile }, { data: roles }, { data: supportPermissionRoles }] = await Promise.all([
     supabase.from('admin_profiles').select('staff_status,display_name').eq('user_id', user.id).maybeSingle(),
     supabase.from('admin_role_assignments').select('role_code').eq('user_id', user.id),
+    supabase.from('admin_role_permissions').select('role_code').eq('permission_code', 'customers.manage'),
   ]);
-  if (profile?.staff_status !== 'active' || !roles?.some(role => role.role_code === 'super_admin')) redirect('/admin/login?error=not_authorised');
+  const permittedSupportRoles = new Set((supportPermissionRoles ?? []).map(role => role.role_code));
+  const canManageSupport = roles?.some(role => permittedSupportRoles.has(role.role_code)) ?? false;
+  if (profile?.staff_status !== 'active' || (isOwner ? !roles?.some(role => role.role_code === 'super_admin') : section !== 'support' || !canManageSupport)) redirect('/admin/login?error=not_authorised');
 
   let rows: Row[] = [];
   let count = 0;
@@ -70,10 +74,10 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
   }
 
   return (
-    <AdminWorkspace active={section} title={config.title}>
+    <AdminWorkspace active={section} title={config.title} supportOnly={!isOwner}>
       <section className="admin-screen-heading">
         <div><p className="admin-kicker">MANAGEMENT / {section.toUpperCase()}</p><h1>{config.title}</h1><p>{config.description}</p></div>
-        <span className="preview-chip">SECURE OWNER VIEW</span>
+        <span className="preview-chip">{isOwner ? "SECURE OWNER VIEW" : "SECURE SUPPORT VIEW"}</span>
       </section>
       {section === 'products' ? (
         <ProductsManager />
@@ -82,7 +86,7 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
       ) : section === 'orders' ? (
         <OrdersManager />
       ) : ['customers', 'inventory', 'support'].includes(section) ? (
-        <OperationsManager section={section as 'customers' | 'inventory' | 'support'} />
+        <OperationsManager section={section as 'customers' | 'inventory' | 'support'} canAssign={isOwner} />
       ) : section === 'approvals' ? (
         <ApprovalsManager />
       ) : section === 'assistant' ? (

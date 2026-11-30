@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 type Section = 'orders' | 'customers' | 'inventory' | 'support';
 type Row = Record<string, unknown>;
+type PageInfo = {hasNextPage:boolean;endCursor:string|null};
 type Column = { key: string; label: string };
 
 const config: Record<Section, {
@@ -33,8 +34,8 @@ const config: Record<Section, {
     key: 'customers',
     columns: [
       { key: 'displayName', label: 'Customer' },
-      { key: 'email', label: 'Email' },
-      { key: 'phone', label: 'Phone' },
+      { key: 'emailMasked', label: 'Email (masked)' },
+      { key: 'phoneMasked', label: 'Phone (masked)' },
       { key: 'numberOfOrders', label: 'Orders' },
       { key: 'spent', label: 'Lifetime spend' },
       { key: 'createdAt', label: 'Joined' },
@@ -97,7 +98,7 @@ function formatDate(input: unknown) {
   return Number.isNaN(date.getTime()) ? input : date.toLocaleString();
 }
 
-export default function OperationsManager({ section }: { section: Section }) {
+export default function OperationsManager({ section, canAssign = true }: { section: Section; canAssign?: boolean }) {
   const cfg = config[section];
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,12 +108,20 @@ export default function OperationsManager({ section }: { section: Section }) {
   const [inventoryFilter, setInventoryFilter] = useState<(typeof inventoryFilters)[number]>('all');
   const [supportFilter, setSupportFilter] = useState('all');
   const [selectedTicketId, setSelectedTicketId] = useState('');
+  const [pageInfo,setPageInfo]=useState<PageInfo>({hasNextPage:false,endCursor:null});
+  const [customerDetail,setCustomerDetail]=useState<Row|null>(null);
+  const [assignees,setAssignees]=useState<Row[]>([]);
+  const [messages,setMessages]=useState<Row[]>([]);
+  const [replyText,setReplyText]=useState('');
+  const [internalNote,setInternalNote]=useState(false);
+  const [threadLoading,setThreadLoading]=useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(cfg.endpoint, { cache: 'no-store' });
+      const url=section==='customers'?cfg.endpoint+'?q='+encodeURIComponent(query):cfg.endpoint;
+      const response = await fetch(url, { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load records.');
 
@@ -137,7 +146,8 @@ export default function OperationsManager({ section }: { section: Section }) {
       }
 
       setRows(items);
-      if (section === 'support') {
+      if(section==='customers')setPageInfo(data.pageInfo??{hasNextPage:false,endCursor:null});
+      if(section==='support'){setAssignees((data.assignees??[]) as Row[]);
         setSelectedTicketId(current =>
           items.some(item => String(item.id) === current)
             ? current
@@ -149,7 +159,7 @@ export default function OperationsManager({ section }: { section: Section }) {
     } finally {
       setLoading(false);
     }
-  }, [cfg, section]);
+  }, [cfg, section, query]);
 
   useEffect(() => {
     void load();
@@ -174,6 +184,35 @@ export default function OperationsManager({ section }: { section: Section }) {
     }
   }
 
+  async function openCustomer(id:string){
+    setCustomerDetail(null);setError('');
+    try{const response=await fetch(cfg.endpoint+'?id='+encodeURIComponent(id),{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not load customer record.');setCustomerDetail(data.customer as Row);}
+    catch(e){setError(e instanceof Error?e.message:'Could not load customer record.');}
+  }
+  async function loadMoreCustomers(){
+    if(!pageInfo.endCursor)return;setLoading(true);setError('');
+    try{const response=await fetch(cfg.endpoint+'?q='+encodeURIComponent(query)+'&after='+encodeURIComponent(pageInfo.endCursor),{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not load more customers.');setRows(current=>[...current,...(data.customers??[])]);setPageInfo(data.pageInfo??{hasNextPage:false,endCursor:null});}
+    catch(e){setError(e instanceof Error?e.message:'Could not load more customers.');}finally{setLoading(false);}
+  }
+  async function assignTicket(id:string,assignedTo:string){
+    if(!window.confirm(assignedTo?'Assign this support case to the selected staff member?':'Remove the current support assignment?'))return;
+    setError('');setNotice('');
+    try{const response=await fetch(cfg.endpoint,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,assigned_to:assignedTo||null})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Assignment failed.');setNotice(data.message||'Assignment saved.');await load();}
+    catch(e){setError(e instanceof Error?e.message:'Assignment failed.');}
+  }
+  async function loadThread(id:string){
+    if(!id)return;setThreadLoading(true);
+    try{const response=await fetch(cfg.endpoint+'?ticketId='+encodeURIComponent(id),{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not load conversation.');setMessages((data.messages??[]) as Row[]);}
+    catch(e){setError(e instanceof Error?e.message:'Could not load conversation.');}finally{setThreadLoading(false);}
+  }
+  async function sendReply(){
+    if(!selectedTicketId||!replyText.trim())return;
+    if(!window.confirm(internalNote?'Save this internal note? The customer will not see it.':'Save this reply to the customer conversation? No email or SMS will be sent.'))return;
+    setError('');setNotice('');
+    try{const response=await fetch(cfg.endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticketId:selectedTicketId,message:replyText,isInternal:internalNote})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not save reply.');setNotice(data.notice||'Message saved.');setReplyText('');await loadThread(selectedTicketId);}
+    catch(e){setError(e instanceof Error?e.message:'Could not save reply.');}
+  }
+  useEffect(()=>{if(section==='support'&&selectedTicketId)void loadThread(selectedTicketId);},[section,selectedTicketId]);
   const filtered = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return rows.filter(row => {
@@ -284,6 +323,52 @@ export default function OperationsManager({ section }: { section: Section }) {
     );
   }
 
+  if(section==='customers'){
+    const detail=customerDetail;
+    const money=(v:unknown)=>{if(!v||typeof v!=='object')return '—';const x=v as {amount?:string;currencyCode?:string};return (x.amount??'—')+' '+(x.currencyCode??'');};
+    return <section className="admin-operations-manager">
+      <div className="admin-metrics">
+        <article className="metric-card"><span>Customers loaded</span><strong>{rows.length}</strong><small>Shopify customer records</small></article>
+        <article className="metric-card"><span>Store connection</span><strong>Shopify</strong><small>Server-side Admin API</small></article>
+        <article className="metric-card"><span>Access</span><strong>Owner + MFA</strong><small>Protected customer directory</small></article>
+        <article className="metric-card"><span>Privacy</span><strong>Masked</strong><small>Contact details hidden in list</small></article>
+      </div>
+      <div className="admin-card admin-products-toolbar">
+        <label>Search customers by name, email or phone<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Enter at least 2 characters…" /></label>
+        <button type="button" className="admin-products-secondary" onClick={()=>void load()} disabled={loading}>{loading?'Searching…':'Search / refresh'}</button>
+      </div>
+      {error&&<p className="admin-products-error" role="alert">{error}</p>}
+      <div className="admin-support-layout">
+        <section className="admin-card admin-support-list">
+          <div className="card-heading"><div><h3>Customer directory</h3><p>Contact fields are masked until an individual record is opened.</p></div><span className="muted-tag">{rows.length} CUSTOMERS</span></div>
+          {loading?<div className="admin-empty">Loading customer records…</div>:filtered.length===0?<div className="admin-empty"><strong>No customers found</strong><p>Try another name, email or phone search.</p></div>:
+          <div className="admin-support-ticket-list">{filtered.map((row,i)=><button type="button" key={String(row.id??i)} className={'admin-support-ticket'+(String(row.id)===String(detail?.id)?' is-active':'')} onClick={()=>void openCustomer(String(row.id))}>
+            <span className="admin-support-ticket-head"><strong>{value(row,'displayName')}</strong><span className="state">{statusLabel(value(row,'state'))}</span></span>
+            <span className="admin-support-ticket-message">{value(row,'emailMasked')} · {value(row,'phoneMasked')}</span>
+            <small>{value(row,'numberOfOrders')} orders · {money(row.amountSpent)} · Joined {formatDate(row.createdAt)}</small>
+          </button>)}</div>}
+          {pageInfo.hasNextPage&&<button type="button" className="admin-products-secondary" onClick={()=>void loadMoreCustomers()} disabled={loading}>Load more customers</button>}
+        </section>
+        <aside className="admin-card admin-support-detail" aria-label="Customer record">
+          {detail?<><div className="card-heading"><div><p className="admin-kicker">CUSTOMER RECORD</p><h3>{value(detail,'displayName')}</h3></div><span className="muted-tag">PRIVATE VIEW</span></div>
+            <div className="admin-support-meta">
+              <div><span>Email</span><strong>{value(detail,'email')}</strong></div><div><span>Phone</span><strong>{value(detail,'phone')}</strong></div>
+              <div><span>Customer status</span><strong>{value(detail,'state')}</strong></div><div><span>Customer ID</span><strong>{value(detail,'id')}</strong></div>
+              <div><span>Orders</span><strong>{value(detail,'numberOfOrders')}</strong></div><div><span>Lifetime spend</span><strong>{money(detail.amountSpent)}</strong></div>
+              <div><span>Created</span><strong>{formatDate(detail.createdAt)}</strong></div><div><span>Updated</span><strong>{formatDate(detail.updatedAt)}</strong></div>
+            </div>
+            <div className="admin-support-message"><strong>Default address</strong><p>{detail.defaultAddress&&typeof detail.defaultAddress==='object'?Object.values(detail.defaultAddress as Row).filter(Boolean).join(', '):'No address returned.'}</p></div>
+            <div className="admin-support-message"><strong>Saved addresses</strong>{(detail.addressesV2 as {nodes?:Row[]}|undefined)?.nodes?.length?(detail.addressesV2 as {nodes:Row[]}).nodes.map((address,index)=><p key={index}>{Object.values(address).filter(Boolean).join(', ')}</p>):<p>No additional addresses.</p>}</div>
+            <div className="admin-support-message"><strong>Recent orders</strong>{(detail.orders as {nodes?:Row[]}|undefined)?.nodes?.length?(detail.orders as {nodes:Row[]}).nodes.map(order=><p key={String(order.id)}>{value(order,'name')} · {formatDate(order.createdAt)} · {statusLabel(value(order,'displayFinancialStatus'))} · {statusLabel(value(order,'displayFulfillmentStatus'))}</p>):<p>No orders recorded.</p>}</div>
+            <div className="admin-support-message"><strong>Customer note</strong><p>{value(detail,'note')}</p></div>
+            <div className="admin-support-message"><strong>Tags</strong><p>{Array.isArray(detail.tags)?detail.tags.join(', '):'No tags'}</p></div>
+            <p className="admin-products-footnote">This is a private owner-only view. Customer data is fetched on demand and returned with private, no-store caching. Avoid exporting or sharing personal details without a lawful business need.</p>
+          </>:<div className="admin-empty"><strong>Select a customer</strong><p>Open an individual record to view full contact and account details.</p></div>}
+        </aside>
+      </div>
+    </section>;
+  }
+
   if (section === 'support') {
     return (
       <section className="admin-operations-manager">
@@ -354,11 +439,19 @@ export default function OperationsManager({ section }: { section: Section }) {
                   <p>{value(selectedTicket, 'message')}</p>
                 </div>
                 <div className="admin-support-meta">
+                  <div><span>Customer</span><strong>{value((selectedTicket.customer as Row)||{},'name')}</strong></div>
+                  <div><span>Email</span><strong>{value((selectedTicket.customer as Row)||{},'email')}</strong></div>
+                  <div><span>Phone</span><strong>{value((selectedTicket.customer as Row)||{},'phone')}</strong></div>
                   <div><span>Customer ID</span><strong>{value(selectedTicket, 'user_id')}</strong></div>
                   <div><span>Received</span><strong>{formatDate(selectedTicket.created_at)}</strong></div>
                   <div><span>Last updated</span><strong>{formatDate(selectedTicket.updated_at)}</strong></div>
                   <div><span>Ticket ID</span><strong>{value(selectedTicket, 'id')}</strong></div>
                 </div>
+                {canAssign ? <label className="admin-support-status-control">Assign to staff
+                  <select value={value(selectedTicket,'assigned_to')==='—'?'':value(selectedTicket,'assigned_to')} onChange={event=>void assignTicket(String(selectedTicket.id),event.target.value)}>
+                    <option value="">Unassigned</option>{assignees.map(person=><option key={String(person.user_id)} value={String(person.user_id)}>{value(person,'display_name')==='—'?'Administrator':value(person,'display_name')}</option>)}
+                  </select>
+                </label> : <div className="admin-support-meta"><div><span>Assigned to</span><strong>{value(assignees.find(person=>String(person.user_id)===String(selectedTicket.assigned_to))??{},'display_name')}</strong></div></div>}
                 <label className="admin-support-status-control">Update case status
                   <select
                     value={value(selectedTicket, 'status')}
@@ -367,7 +460,13 @@ export default function OperationsManager({ section }: { section: Section }) {
                     {supportStatuses.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}
                   </select>
                 </label>
-                <p className="admin-products-footnote">Status changes require confirmation and are recorded in the audit log. Replies and staff assignment are not available in this release.</p>
+                <div className="admin-order-section"><h4>Conversation</h4>
+                  {threadLoading?<p>Loading messages…</p>:messages.length===0?<p>No replies yet.</p>:messages.map(msg=><article key={String(msg.id)} className="admin-support-message"><span>{value(msg,'sender_type')==='admin'?'VendraHub support':'Customer'} · {value(msg,'is_internal')==='true'?'Internal note':'Public reply'} · {formatDate(msg.created_at)}</span><p>{value(msg,'message')}</p></article>)}
+                </div>
+                <label className="admin-support-status-control">Reply / internal note<textarea value={replyText} onChange={e=>setReplyText(e.target.value)} maxLength={5000} rows={4} placeholder="Write a clear, helpful response…" /></label>
+                <label className="admin-support-status-control"><input type="checkbox" checked={internalNote} onChange={e=>setInternalNote(e.target.checked)} /> Internal note (hidden from customer)</label>
+                <button type="button" className="admin-products-primary" onClick={()=>void sendReply()} disabled={!replyText.trim()}>Save {internalNote?'internal note':'customer reply'}</button>
+                <p className="admin-products-footnote">Replies are saved to the customer conversation. Email/SMS delivery is not connected. Internal notes are hidden from customers by database row-level security. Status and assignment changes are audited.</p>
               </>
             ) : (
               <div className="admin-empty"><strong>Select a support case</strong><p>Choose a case from the list to review its message and status.</p></div>
