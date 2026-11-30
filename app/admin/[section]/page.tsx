@@ -48,7 +48,7 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user || user.id !== ADMIN_OWNER_AUTH_USER_ID || user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL || !user.email_confirmed_at) redirect('/admin/login');
+  if (!user || !user.email_confirmed_at) redirect('/admin/login');
   const { data: assurance } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (assurance?.currentLevel !== 'aal2') redirect('/admin/mfa');
   const isOwner = user.id === ADMIN_OWNER_AUTH_USER_ID && user.email?.toLowerCase() === ADMIN_OWNER_EMAIL;
