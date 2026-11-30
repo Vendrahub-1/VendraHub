@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
-// This Auth UUID is pinned by supabase/migrations/20261125075322_pin_vendrahub_owner_admin_identity.sql.
-export const ADMIN_OWNER_AUTH_USER_ID = 'b4c34a00-81ce-4782-bcf1-0736a9c497c4';
-export const ADMIN_OWNER_EMAIL = 'vendrahub@hotmail.com';
+import { ADMIN_OWNER_AUTH_USER_ID, ADMIN_OWNER_EMAIL } from '@/lib/admin/owner-identity';
+export { ADMIN_OWNER_AUTH_USER_ID, ADMIN_OWNER_EMAIL } from '@/lib/admin/owner-identity';
 
 export const jsonResponse = (body: unknown, status = 200) =>
   NextResponse.json(body, {
