@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation';
 import AdminWorkspace from '@/components/admin/admin-workspace';
 import ProductsManager from '@/components/admin/products-manager';
 import OperationsManager from '@/components/admin/operations-manager';
+import OrdersManager from '@/components/admin/orders-manager';
 import AiOperationsAssistant from '@/components/admin/ai-operations-assistant';
 import { createClient } from '@/lib/supabase/server';
 
