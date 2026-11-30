@@ -2,7 +2,10 @@ import {NextRequest} from 'next/server';
 import {shopifyAdminGraphql} from '@/lib/shopify-admin';
 import {jsonResponse as json,requireAdminOwner as requireOwner} from '@/lib/admin/owner-auth';
 export const dynamic='force-dynamic'; export const runtime='nodejs';
-type Data={products:{nodes:Array<{id:string;title:string;variants:{nodes:Array<{id:string;title:string;sku:string|null;inventoryQuantity:number|null;inventoryItem:{tracked:boolean;inventoryLevels:{nodes:Array<{location:{id:string;name:string};quantities:Array<{name:string;quantity:number}>}>}}}>}>;pageInfo:{hasNextPage:boolean;endCursor:string|null}}};
+type InventoryLevelNode={location:{id:string;name:string};quantities:Array<{name:string;quantity:number}>};
+type InventoryVariantNode={id:string;title:string;sku:string|null;inventoryQuantity:number|null;inventoryItem:{tracked:boolean;inventoryLevels:{nodes:InventoryLevelNode[]}}};
+type InventoryProductNode={id:string;title:string;variants:{nodes:InventoryVariantNode[]}};
+type Data={products:{nodes:InventoryProductNode[];pageInfo:{hasNextPage:boolean;endCursor:string|null}}};
 const QUERY=`query VendraHubInventory($after:String){products(first:100,after:$after,sortKey:UPDATED_AT,reverse:true){nodes{id title variants(first:100){nodes{id title sku inventoryQuantity inventoryItem{tracked inventoryLevels(first:20){nodes{location{id name} quantities(names:["available"]){name quantity}}}}}}} pageInfo{hasNextPage endCursor}}}`;
 export async function GET(request:NextRequest){
  const auth=await requireOwner();if('response'in auth)return auth.response;
