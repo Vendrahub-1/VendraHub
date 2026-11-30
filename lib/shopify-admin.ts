@@ -8,8 +8,16 @@ type ShopifyTokenResponse = {
 
 type ShopifyGraphqlResponse<T> = {
   data?: T;
-  errors?: Array<{ message?: string }>;
+  errors?: Array<{ message?: string; extensions?: { code?: string } }>;
 };
+
+function safeProviderMessage(value: unknown): string {
+  return String(value ?? 'Unknown provider error')
+    .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[\r\n]+/g, ' ')
+    .slice(0, 240);
+}
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
@@ -36,10 +44,6 @@ async function getShopifyConfig() {
   if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error("Shopify store domain is missing or invalid.");
   }
-  if (!clientId || !clientSecret) {
-    throw new Error("Shopify Admin API credentials are not configured.");
-  }
-
   return { domain, clientId, clientSecret };
 }
 
@@ -52,6 +56,9 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
   }
 
   const { domain, clientId, clientSecret } = await getShopifyConfig();
+  if (!clientId || !clientSecret) {
+    throw new Error("Shopify Admin API access token is missing, and client credentials are not configured for token exchange.");
+  }
   const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
     method: "POST",
     headers: {
@@ -115,14 +122,35 @@ export async function shopifyAdminGraphql<T>(
     },
   );
 
-  if (!response.ok) {
-    throw new Error(`Shopify Admin GraphQL request failed (${response.status}).`);
+  const rawBody = await response.text();
+  let payload: ShopifyGraphqlResponse<T> = {};
+  try {
+    payload = JSON.parse(rawBody) as ShopifyGraphqlResponse<T>;
+  } catch {
+    // Preserve a sanitized provider response when Shopify returns non-JSON.
   }
 
-  const payload = (await response.json()) as ShopifyGraphqlResponse<T>;
+  if (!response.ok) {
+    const providerErrors = (payload.errors ?? []).map(error => {
+      const code = error.extensions?.code ? "[" + error.extensions.code + "] " : "";
+      return code + safeProviderMessage(error.message);
+    });
+    const bodyMessage = providerErrors.length
+      ? providerErrors.join("; ")
+      : safeProviderMessage(rawBody || response.statusText);
+    throw new Error("Shopify Admin GraphQL HTTP " + response.status + ": " + bodyMessage);
+  }
+
   if (payload.errors?.length || !payload.data) {
-    const messages = (payload.errors ?? []).map(error => String(error.message ?? "GraphQL error").replace(/[\r\n]+/g, " ").slice(0, 160));
-    throw new Error(`Shopify Admin GraphQL returned an error${messages.length ? `: ${messages.join("; ")}` : " (empty data response)"}.`);
+    const messages = (payload.errors ?? []).map(error => {
+      const code = error.extensions?.code ? "[" + error.extensions.code + "] " : "";
+      return code + safeProviderMessage(error.message ?? "GraphQL error");
+    });
+    throw new Error(
+      "Shopify Admin GraphQL returned an error" +
+      (messages.length ? ": " + messages.join("; ") : " (empty data response)") +
+      "."
+    );
   }
 
   return payload.data;
