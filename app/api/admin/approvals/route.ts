@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
  const audit = await auditEvent(auth, 'ai_approval.requested', data.id, { action_type: input.actionType, risk_level: input.riskLevel });
  if (audit.error) {
   console.error('Approval request audit failed; removing unlogged request:', audit.error.message);
-  await auth.supabase.from('ai_approval_requests').delete().eq('id', data.id).eq('status', 'pending');
+  await auth.supabase.from('ai_approval_requests').update({ status: 'cancelled', review_note: 'Automatically cancelled because audit logging failed.', updated_at: new Date().toISOString() }).eq('id', data.id).eq('status', 'pending');
   return json({ error: 'Approval request could not be safely recorded in the audit log. No request was retained.' }, 503);
  }
  return json({ request: data, message: 'Approval request created. No business action has been executed.' }, 201);
