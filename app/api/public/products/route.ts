@@ -30,8 +30,9 @@ type CustomerOrdersResponse = {
 };
 
 const CUSTOMER_ORDERS_QUERY = `
-  query VendraHubCustomerOrders($first: Int!, $query: String!) {
-    orders(first: $first, query: $query, sortKey: CREATED_AT, reverse: true) {
+  query VendraHubCustomerOrders($first: Int!, $query: String!, $after: String) {
+    orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         id name createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus
         totalPriceSet { shopMoney { amount currencyCode } }
