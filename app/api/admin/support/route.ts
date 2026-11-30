@@ -16,16 +16,23 @@ export async function GET(request:NextRequest){
   if(messageError)return json({error:'Could not load the support conversation.'},500);
   return json({ticket,messages});
  }
- const [{data:tickets,error},{data:staff, error:staffError}]=await Promise.all([
+ const [{data:tickets,error},{data:staff, error:staffError},{data:permittedRoles,error:permissionError}]=await Promise.all([
   auth.supabase.from('support_tickets').select('id,user_id,subject,message,status,assigned_to,assigned_at,created_at,updated_at').order('created_at',{ascending:false}).limit(100),
-  auth.supabase.from('admin_profiles').select('user_id,display_name,staff_status').eq('staff_status','active')
+  auth.supabase.from('admin_profiles').select('user_id,display_name,staff_status').eq('staff_status','active'),
+  auth.supabase.from('admin_role_permissions').select('role_code').eq('permission_code','customers.manage')
  ]);
- if(error||staffError)return json({error:'Could not load support records under the owner session.'},500);
+ if(error||staffError||permissionError)return json({error:'Could not load support records under the owner session.'},500);
+ const permittedCodes=new Set((permittedRoles??[]).map(r=>r.role_code));
+ const activeStaffIds=new Set((staff??[]).map(s=>s.user_id));
+ const {data:assignments,error:assignmentError}=activeStaffIds.size?await auth.supabase.from('admin_role_assignments').select('user_id,role_code').in('user_id',[...activeStaffIds]):{data:[],error:null};
+ if(assignmentError)return json({error:'Could not verify support staff permissions.'},500);
+ const eligibleIds=new Set((assignments??[]).filter(r=>permittedCodes.has(r.role_code)).map(r=>r.user_id));
+ const eligibleStaff=(staff??[]).filter(s=>eligibleIds.has(s.user_id));
  const ids=[...new Set((tickets??[]).map(t=>t.user_id))];
  const {data:customers, error:customerError}=ids.length?await auth.supabase.from('customers').select('user_id,first_name,last_name,email,phone,country').in('user_id',ids):{data:[],error:null};
  if(customerError)return json({error:'Could not load customer references for support.'},500);
  const customerMap=new Map((customers??[]).map(c=>[c.user_id,{name:[c.first_name,c.last_name].filter(Boolean).join(' ')||'Customer',email:c.email,phone:c.phone,country:c.country}]));
- return json({tickets:(tickets??[]).map(t=>({...t,customer:customerMap.get(t.user_id)??null})),assignees:staff??[]});
+ return json({tickets:(tickets??[]).map(t=>({...t,customer:customerMap.get(t.user_id)??null})),assignees:eligibleStaff});
 }
 export async function PATCH(request:NextRequest){
  const auth=await requireAdminOwner();if('response'in auth)return auth.response;
@@ -40,7 +47,7 @@ export async function PATCH(request:NextRequest){
  if(input.status!==undefined){if(typeof input.status!=='string'||!statuses.includes(input.status))return json({error:'Invalid support status.'},400);patch.status=input.status;details.status=input.status;}
  if(input.assigned_to!==undefined){
   if(input.assigned_to!==null&&(typeof input.assigned_to!=='string'||!/^[0-9a-f-]{36}$/i.test(input.assigned_to)))return json({error:'Invalid staff assignment.'},400);
-  if(input.assigned_to){const {data:staff}=await auth.supabase.from('admin_profiles').select('user_id').eq('user_id',input.assigned_to).eq('staff_status','active').maybeSingle();if(!staff)return json({error:'Assignee must be an active administrator.'},400);}
+  if(input.assigned_to){const [{data:staff},{data:roles},{data:permitted}]=await Promise.all([auth.supabase.from('admin_profiles').select('user_id').eq('user_id',input.assigned_to).eq('staff_status','active').maybeSingle(),auth.supabase.from('admin_role_assignments').select('role_code').eq('user_id',input.assigned_to),auth.supabase.from('admin_role_permissions').select('role_code').eq('permission_code','customers.manage')]);const allowed=new Set((permitted??[]).map(r=>r.role_code));if(!staff||!(roles??[]).some(r=>allowed.has(r.role_code)))return json({error:'Assignee must be an active administrator with customer-support permissions.'},400);}
   patch.assigned_to=input.assigned_to;patch.assigned_at=input.assigned_to?new Date().toISOString():null;patch.assigned_by=input.assigned_to?auth.user.id:null;details.assigned_to=input.assigned_to;
  }
  if(Object.keys(details).length===0)return json({error:'No supported changes were provided.'},400);
