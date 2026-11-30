@@ -14,8 +14,8 @@ type ShopifyGraphqlResponse<T> = {
 export function safeProviderMessage(value: unknown): string {
   return String(value ?? 'Unknown provider error')
     .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-    .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-    .replace(/[\\r\\n]+/g, ' ')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[\r\n]+/g, ' ')
     .slice(0, 240);
 }
 
@@ -55,7 +55,7 @@ async function getShopifyConfig() {
   ]);
   const domain = rawDomain?.trim().toLowerCase();
 
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(domain)) {
+  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error("Shopify store domain is missing or invalid.");
   }
   return { domain, clientId, clientSecret };
