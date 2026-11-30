@@ -8,8 +8,16 @@ type ShopifyTokenResponse = {
 
 type ShopifyGraphqlResponse<T> = {
   data?: T;
-  errors?: Array<{ message?: string }>;
+  errors?: Array<{ message?: string; extensions?: { code?: string } }>;
 };
+
+function safeProviderMessage(value: unknown): string {
+  return String(value ?? 'Unknown provider error')
+    .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
+    .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[\\r\\n]+/g, ' ')
+    .slice(0, 240);
+}
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
