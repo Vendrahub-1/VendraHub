@@ -8,6 +8,7 @@ const quickActions = [
   { label: 'Orders', detail: 'Review orders and fulfilment', href: '/admin/orders' as Route },
   { label: 'Inventory', detail: 'Review stock availability', href: '/admin/inventory' as Route },
   { label: 'Customer support', detail: 'Review and resolve tickets', href: '/admin/support' as Route },
+  { label: 'Approvals', detail: 'Review high-risk action proposals', href: '/admin/approvals' as Route },
 ];
 
 function MetricCard({ label, value, detail }: { label: string; value: string; detail: string }) {

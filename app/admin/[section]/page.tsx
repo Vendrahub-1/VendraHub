@@ -4,6 +4,8 @@ import { notFound, redirect } from 'next/navigation';
 import AdminWorkspace from '@/components/admin/admin-workspace';
 import ProductsManager from '@/components/admin/products-manager';
 import OperationsManager from '@/components/admin/operations-manager';
+import OrdersManager from '@/components/admin/orders-manager';
+import ApprovalsManager from '@/components/admin/approvals-manager';
 import AiOperationsAssistant from '@/components/admin/ai-operations-assistant';
 import { createClient } from '@/lib/supabase/server';
 
@@ -18,6 +20,7 @@ const pageConfig: Record<string, {
 }> = {
   products: { title: 'Products', description: 'Catalogue, variants, pricing, product approval and publication.', table: 'products', columns: [{ key: 'title', label: 'Product' }, { key: 'vendor', label: 'Brand / vendor' }, { key: 'product_type', label: 'Category' }, { key: 'status', label: 'Status' }] },
   orders: { title: 'Orders', description: 'Review orders, payment status, returns and fulfilment.', table: 'orders', columns: [{ key: 'order_number', label: 'Order' }, { key: 'currency', label: 'Currency' }, { key: 'total', label: 'Total' }, { key: 'payment_status', label: 'Payment' }, { key: 'fulfillment_status', label: 'Fulfilment' }] },
+  approvals: { title: 'Approvals', description: 'Review high-risk product and order proposals before any separate execution step.' },
   customers: { title: 'Customers', description: 'Customer account totals and privacy-conscious account operations.', table: 'customers', columns: [{ key: 'first_name', label: 'First name' }, { key: 'last_name', label: 'Last name' }, { key: 'country', label: 'Country' }, { key: 'customer_status', label: 'Status' }] },
   suppliers: { title: 'Suppliers', description: 'Connection health, supplier catalogue and order readiness.', table: 'supplier_connections', columns: [{ key: 'supplier_code', label: 'Supplier' }, { key: 'integration_method', label: 'Connection method' }, { key: 'connection_status', label: 'Status' }, { key: 'last_checked_at', label: 'Last checked' }] },
   inventory: { title: 'Inventory', description: 'Review Shopify variant availability, stock tracking and inventory visibility.', table: 'inventory_items', orderBy: 'checked_at', columns: [{ key: 'variant_id', label: 'Variant' }, { key: 'available_quantity', label: 'Available' }, { key: 'supplier_reported', label: 'Supplier reported' }, { key: 'checked_at', label: 'Last checked' }] },
@@ -73,8 +76,12 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
       </section>
       {section === 'products' ? (
         <ProductsManager />
-      ) : ['orders', 'customers', 'inventory', 'support'].includes(section) ? (
-        <OperationsManager section={section as 'orders' | 'customers' | 'inventory' | 'support'} />
+      ) : section === 'orders' ? (
+        <OrdersManager />
+      ) : ['customers', 'inventory', 'support'].includes(section) ? (
+        <OperationsManager section={section as 'customers' | 'inventory' | 'support'} />
+      ) : section === 'approvals' ? (
+        <ApprovalsManager />
       ) : section === 'assistant' ? (
         <AiOperationsAssistant />
       ) : section === 'settings' ? (
