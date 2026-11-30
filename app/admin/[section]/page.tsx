@@ -51,11 +51,15 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
   if (!user || user.id !== ADMIN_OWNER_AUTH_USER_ID || user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL || !user.email_confirmed_at) redirect('/admin/login');
   const { data: assurance } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (assurance?.currentLevel !== 'aal2') redirect('/admin/mfa');
-  const [{ data: profile }, { data: roles }] = await Promise.all([
+  const isOwner = user.id === ADMIN_OWNER_AUTH_USER_ID && user.email?.toLowerCase() === ADMIN_OWNER_EMAIL;
+  const [{ data: profile }, { data: roles }, { data: supportPermissionRoles }] = await Promise.all([
     supabase.from('admin_profiles').select('staff_status,display_name').eq('user_id', user.id).maybeSingle(),
     supabase.from('admin_role_assignments').select('role_code').eq('user_id', user.id),
+    supabase.from('admin_role_permissions').select('role_code').eq('permission_code', 'customers.manage'),
   ]);
-  if (profile?.staff_status !== 'active' || !roles?.some(role => role.role_code === 'super_admin')) redirect('/admin/login?error=not_authorised');
+  const permittedSupportRoles = new Set((supportPermissionRoles ?? []).map(role => role.role_code));
+  const canManageSupport = roles?.some(role => permittedSupportRoles.has(role.role_code)) ?? false;
+  if (profile?.staff_status !== 'active' || (isOwner ? !roles?.some(role => role.role_code === 'super_admin') : section !== 'support' || !canManageSupport)) redirect('/admin/login?error=not_authorised');
 
   let rows: Row[] = [];
   let count = 0;
@@ -70,7 +74,7 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
   }
 
   return (
-    <AdminWorkspace active={section} title={config.title}>
+    <AdminWorkspace active={section} title={config.title} supportOnly={!isOwner}>
       <section className="admin-screen-heading">
         <div><p className="admin-kicker">MANAGEMENT / {section.toUpperCase()}</p><h1>{config.title}</h1><p>{config.description}</p></div>
         <span className="preview-chip">SECURE OWNER VIEW</span>
