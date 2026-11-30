@@ -74,8 +74,10 @@ export default async function AdminSectionPage({ params }: { params: Promise<{ s
       </section>
       {section === 'products' ? (
         <ProductsManager />
-      ) : ['orders', 'customers', 'inventory', 'support'].includes(section) ? (
-        <OperationsManager section={section as 'orders' | 'customers' | 'inventory' | 'support'} />
+      ) : section === 'orders' ? (
+        <OrdersManager />
+      ) : ['customers', 'inventory', 'support'].includes(section) ? (
+        <OperationsManager section={section as 'customers' | 'inventory' | 'support'} />
       ) : section === 'assistant' ? (
         <AiOperationsAssistant />
       ) : section === 'settings' ? (
