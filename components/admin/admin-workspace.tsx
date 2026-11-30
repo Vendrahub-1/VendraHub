@@ -19,6 +19,7 @@ const secondarySections = [
   { id: 'finance', label: 'Sales & Finance', href: '/admin/finance' },
   { id: 'reports', label: 'Reports & Analytics', href: '/admin/reports' },
   { id: 'staff', label: 'Staff & Access', href: '/admin/staff' },
+  { id: 'approvals', label: 'Approvals', href: '/admin/approvals' },
   { id: 'notifications', label: 'Notifications', href: '/admin/notifications' },
   { id: 'assistant', label: 'AI Assistant', href: '/admin/assistant' },
   { id: 'settings', label: 'Settings & Health', href: '/admin/settings' },
