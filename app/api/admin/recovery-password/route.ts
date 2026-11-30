@@ -2,10 +2,10 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
 import { ADMIN_RECOVERY_COOKIE, verifyAdminRecoveryProof } from '@/lib/admin-recovery';
+import { ADMIN_OWNER_AUTH_USER_ID, ADMIN_OWNER_EMAIL } from '@/lib/admin/owner-identity';
 
 export const dynamic = 'force-dynamic';
 
-const OWNER_EMAIL = 'vendrahub@hotmail.com';
 
 async function verifiedRecoveryClient() {
   const cookieStore = await cookies();
@@ -16,7 +16,7 @@ async function verifiedRecoveryClient() {
     user.id,
     process.env.ADMIN_RECOVERY_COOKIE_SECRET,
   );
-  if (error || !user || user.email?.toLowerCase() !== OWNER_EMAIL || !validProof) return null;
+  if (error || !user || user.id !== ADMIN_OWNER_AUTH_USER_ID || user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL || !user.email_confirmed_at || !validProof) return null;
   return supabase;
 }
 
