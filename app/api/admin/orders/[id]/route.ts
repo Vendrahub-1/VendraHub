@@ -26,7 +26,7 @@ const ORDER_DETAIL_QUERY = `
    transactions { id kind status gateway amountSet { shopMoney { amount currencyCode } } processedAt }
    fulfillments { id status createdAt trackingInfo { company number url } }
    refunds { id createdAt note totalRefundedSet { shopMoney { amount currencyCode } } }
-   cancellation { reason staffNote }
+   cancellation { staffNote }
    events(first: 30) { nodes { id message createdAt } }
   }
  }`;
