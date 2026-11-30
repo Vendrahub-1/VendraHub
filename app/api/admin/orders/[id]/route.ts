@@ -23,7 +23,7 @@ const ORDER_DETAIL_QUERY = `
    shippingAddress { name company address1 address2 city province zip country phone }
    billingAddress { name company address1 address2 city province zip country phone }
    lineItems(first: 100) { nodes { id title quantity sku originalUnitPriceSet { shopMoney { amount currencyCode } } variant { title } } }
-   transactions(first: 30) { id kind status gateway amountSet { shopMoney { amount currencyCode } } processedAt }
+   transactions { id kind status gateway amountSet { shopMoney { amount currencyCode } } processedAt }
    fulfillments { id status createdAt trackingInfo { company number url } }
    refunds { id createdAt note totalRefundedSet { shopMoney { amount currencyCode } } }
    cancellation { reason staffNote }
