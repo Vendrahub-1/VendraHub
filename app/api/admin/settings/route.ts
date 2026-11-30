@@ -52,7 +52,8 @@ export async function PUT(request: NextRequest) {
   const { data: old, error: readError } = await auth.supabase.from('store_settings').select('setting_value').eq('setting_key', key).maybeSingle();
   if (readError) return json({ error: 'Could not read the current setting value.' }, 503);
   const previous = old?.setting_value ?? (key === 'notification_preferences' ? DEFAULT_PREFS : {});
-  if (key === 'store_profile') next = { ...(previous as Record<string, unknown>), ...next };\n  else next = { ...DEFAULT_PREFS, ...(previous as Record<string, unknown>), ...next, events: { ...DEFAULT_PREFS.events, ...((previous as any).events ?? {}), ...((next as any).events ?? {}) } };
+  if (key === 'store_profile') next = { ...(previous as Record<string, unknown>), ...next };
+  else next = { ...DEFAULT_PREFS, ...(previous as Record<string, unknown>), ...next, events: { ...DEFAULT_PREFS.events, ...((previous as any).events ?? {}), ...((next as any).events ?? {}) } };
   const { error: saveError } = await auth.supabase.from('store_settings').upsert({ setting_key: key, setting_value: next, updated_at: new Date().toISOString() }, { onConflict: 'setting_key' });
   if (saveError) return json({ error: 'Settings update failed.' }, 503);
   const audit = await auth.supabase.from('audit_events').insert({
