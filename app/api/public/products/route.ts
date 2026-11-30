@@ -111,7 +111,9 @@ export async function GET(request: NextRequest) {
   try {
    const email = user.email.trim().toLowerCase();
    const safeEmail = email.replace(/[^a-z0-9@._+-]/gi, "");
-   const after = url.searchParams.get("after");\n   if (after && after.length > 512) return NextResponse.json({ error: "Invalid order cursor." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });\n   const data = await shopifyAdminGraphql<CustomerOrdersResponse>(CUSTOMER_ORDERS_QUERY, { first: 30, after: after || null, query: `email:${safeEmail}` });
+   const after = url.searchParams.get("after");
+   if (after && after.length > 512) return NextResponse.json({ error: "Invalid order cursor." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+   const data = await shopifyAdminGraphql<CustomerOrdersResponse>(CUSTOMER_ORDERS_QUERY, { first: 30, after: after || null, query: `email:${safeEmail}` });
    const orders = data.orders.nodes.map(order => ({
     id: order.id, name: order.name, createdAt: order.createdAt, cancelledAt: order.cancelledAt,
     financialStatus: order.displayFinancialStatus, fulfillmentStatus: order.displayFulfillmentStatus,
