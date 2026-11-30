@@ -1,4 +1,5 @@
 'use client';
+import { ADMIN_OWNER_AUTH_USER_ID, ADMIN_OWNER_EMAIL } from '@/lib/admin/owner-identity';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -25,7 +26,7 @@ export default function AdminMfaPage() {
         const supabase = createClient();
         const { data: { user }, error: userError } = await supabase.auth.getUser();
         if (userError) throw userError;
-        if (!user || user.email?.toLowerCase() !== 'vendrahub@hotmail.com') {
+        if (!user || (user.id !== ADMIN_OWNER_AUTH_USER_ID || user.email?.toLowerCase() !== ADMIN_OWNER_EMAIL || !user.email_confirmed_at)) {
           router.replace('/admin/login');
           return;
         }
