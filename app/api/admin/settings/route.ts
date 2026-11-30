@@ -44,8 +44,8 @@ export async function PUT(request: NextRequest) {
     if (p.events !== undefined) {
       if (!p.events || typeof p.events !== 'object' || Array.isArray(p.events) || Object.keys(p.events as object).some(k => !Object.hasOwn(DEFAULT_PREFS.events,k)) || Object.values(p.events as Record<string,unknown>).some(v => typeof v !== 'boolean')) return json({ error: 'Invalid notification event preferences.' }, 400);
     }
-    if (p.email === true && (!(await runtimeEnv('RESEND_API_KEY')) || !(await runtimeEnv('RESEND_FROM_EMAIL')))) return json({ error: 'Email delivery is unavailable. Verify the sender domain and configure RESEND_API_KEY and RESEND_FROM_EMAIL before enabling it.' }, 409);
-    if (p.sms === true && (!(await runtimeEnv('SMS_PROVIDER_API_KEY')) || !(await runtimeEnv('SMS_FROM_NUMBER')))) return json({ error: 'SMS delivery is unavailable. Configure an SMS provider API key and verified sender number before enabling it.' }, 409);
+    if (p.email === true && (!(await runtimeEnv('RESEND_API_KEY')) || !(await runtimeEnv('RESEND_FROM_EMAIL')) || (await runtimeEnv('RESEND_DOMAIN_VERIFIED')) !== 'true' || (await runtimeEnv('EMAIL_NOTIFICATION_DISPATCHER_READY')) !== 'true')) return json({ error: 'Email delivery remains disabled until the Resend domain is verified, sender credentials are configured and the notification dispatcher has passed its delivery tests.' }, 409);
+    if (p.sms === true && (!(await runtimeEnv('SMS_PROVIDER_API_KEY')) || !(await runtimeEnv('SMS_FROM_NUMBER')) || (await runtimeEnv('SMS_NOTIFICATION_DISPATCHER_READY')) !== 'true')) return json({ error: 'SMS delivery remains disabled until an SMS provider, verified sender number and tested notification dispatcher are configured.' }, 409);
     next = { ...DEFAULT_PREFS, ...p, events: { ...DEFAULT_PREFS.events, ...((p.events ?? {}) as Record<string, boolean>) } };
   }
 
