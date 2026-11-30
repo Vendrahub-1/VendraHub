@@ -18,7 +18,7 @@ const ORDER_DETAIL_QUERY = `
    totalDiscountsSet { shopMoney { amount currencyCode } }
    totalShippingPriceSet { shopMoney { amount currencyCode } }
    totalRefundedSet { shopMoney { amount currencyCode } }
-   customer { displayName email phone }
+   customer { displayName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } }
    email phone
    shippingAddress { name company address1 address2 city province zip country phone }
    billingAddress { name company address1 address2 city province zip country phone }
@@ -43,7 +43,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   }
   const data = await shopifyAdminGraphql<{ order: Record<string, unknown> | null }>(ORDER_DETAIL_QUERY, { id });
   if (!data.order) return json({ error: 'Order not found or outside the store’s permitted order-history window.' }, 404);
-  return json({ order: data.order });
+  const order = data.order as Record<string, any>;
+  if (order.customer) order.customer = { ...order.customer, email: order.customer.defaultEmailAddress?.emailAddress ?? null, phone: order.customer.defaultPhoneNumber?.phoneNumber ?? null };
+  return json({ order });
  } catch (error) {
   const detail = error instanceof Error ? error.message : String(error);
   console.error('Admin order detail lookup failed:', detail);
