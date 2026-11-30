@@ -48,6 +48,7 @@ export async function PATCH(request:NextRequest){
  if(audit.error)return json({error:'The audit log is unavailable; no support changes were made.'},503);
  const {data,error}=await auth.supabase.from('support_tickets').update(patch).eq('id',input.id).select('id,status,assigned_to,assigned_at').single();
  if(error||!data){await auth.supabase.from('audit_events').insert({actor_id:auth.user.id,action:'support_ticket.update_failed',resource_type:'support_ticket',resource_id:input.id,outcome:'failed',details:{reason:'database_update_failed'}});return json({error:'Support ticket update failed.'},500);}
+ await auth.supabase.from('audit_events').insert({actor_id:auth.user.id,action:'support_ticket.update_succeeded',resource_type:'support_ticket',resource_id:input.id,outcome:'success',details});
  return json({ticket:data,message:'Support ticket updated and audit recorded.'});
 }
 export async function POST(request:NextRequest){
@@ -56,6 +57,7 @@ export async function POST(request:NextRequest){
  if(!body||typeof body!=='object')return json({error:'Invalid request.'},400);
  const input=body as {ticketId?:unknown;message?:unknown;isInternal?:unknown};
  if(typeof input.ticketId!=='string'||!/^[0-9a-f-]{36}$/i.test(input.ticketId))return json({error:'A valid ticket ID is required.'},400);
+ if(input.isInternal!==undefined&&typeof input.isInternal!=='boolean')return json({error:'isInternal must be a boolean.'},400);
  if(typeof input.message!=='string'||input.message.trim().length<1||input.message.trim().length>5000)return json({error:'Reply must contain between 1 and 5,000 characters.'},400);
  const isInternal=input.isInternal===true;
  const {data:ticket}=await auth.supabase.from('support_tickets').select('id').eq('id',input.ticketId).maybeSingle();
