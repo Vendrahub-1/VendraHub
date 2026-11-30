@@ -1223,3 +1223,12 @@ p { margin: 0; line-height: 1.6; color: #626262; }
 .admin-order-proposal textarea{min-height:88px;resize:vertical}
 @media(max-width:900px){.admin-orders-layout{grid-template-columns:1fr}.admin-order-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-order-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.admin-order-address-grid{grid-template-columns:1fr}.admin-order-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.admin-approval-list{display:grid;gap:14px}
+.admin-approval-card{display:flex;flex-direction:column;gap:12px;min-width:0}
+.admin-approval-card .card-heading h3{font-size:15px;overflow-wrap:anywhere}
+.admin-approval-payload{padding:12px;border:1px solid var(--admin-border,#e5e7eb);border-radius:10px;min-width:0}
+.admin-approval-payload pre{margin:8px 0 0;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
+.admin-approval-meta{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted,#6b7280)}
+.admin-approval-note{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600}
+.admin-approval-note textarea{width:100%;min-height:70px;padding:10px;border:1px solid var(--admin-border,#d1d5db);border-radius:8px;font:inherit;resize:vertical}
