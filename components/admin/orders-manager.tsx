@@ -28,6 +28,8 @@ function AddressBlock({ title, address }: { title: string; address: Address }) {
 }
 export default function OrdersManager() {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [pageInfo, setPageInfo] = useState<{ hasNextPage: boolean; endCursor: string | null }>({ hasNextPage: false, endCursor: null });
+  const [loadingMore, setLoadingMore] = useState(false);
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<Order | null>(null);
   const [query, setQuery] = useState('');
@@ -51,10 +53,24 @@ export default function OrdersManager() {
       if (!response.ok) throw new Error(data.error || 'Could not load orders.');
       const items = (data.orders ?? []) as Order[];
       setOrders(items);
+      setPageInfo(data.pageInfo ?? { hasNextPage: false, endCursor: null });
       setSelectedId(current => items.some(item => item.id === current) ? current : (items[0]?.id ?? ''));
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not load orders.'); }
     finally { setLoading(false); }
   }, []);
+  const loadMore = useCallback(async () => {
+    if (!pageInfo.hasNextPage || !pageInfo.endCursor || loadingMore) return;
+    setLoadingMore(true); setError('');
+    try {
+      const response = await fetch('/api/admin/orders?after=' + encodeURIComponent(pageInfo.endCursor), { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load more orders.');
+      const items = (data.orders ?? []) as Order[];
+      setOrders(current => [...current, ...items.filter(item => !current.some(existing => existing.id === item.id))]);
+      setPageInfo(data.pageInfo ?? { hasNextPage: false, endCursor: null });
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load more orders.'); }
+    finally { setLoadingMore(false); }
+  }, [pageInfo, loadingMore]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!selectedId) { setDetail(null); return; }
@@ -127,6 +143,7 @@ export default function OrdersManager() {
             <span className="admin-support-ticket-message">{order.customer?.displayName || 'Select to view customer details'} · {money(order.totalPriceSet)}</span>
             <small>{fmtDate(order.createdAt)} · {label(order.displayFulfillmentStatus)}</small>
           </button>)}</div>}
+        {pageInfo.hasNextPage && <button type="button" className="admin-products-secondary" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? 'Loading more…' : 'Load more orders'}</button>}
       </section>
       <section className="admin-card admin-order-detail" aria-label="Selected order details">
         {detailLoading ? <div className="admin-empty" role="status">Loading complete order details…</div> : !detail ? <div className="admin-empty"><strong>Select an order</strong><p>Order details and safeguarded actions will appear here.</p></div> : <>
@@ -160,6 +177,6 @@ export default function OrdersManager() {
         </>}
       </section>
     </div>
-    <p className="admin-products-footnote">Order data is read from Shopify. Shopify restricts default order history to the last 60 days unless all-orders access is approved. Customer fields may be limited by protected customer-data permissions. <a href="https://admin.shopify.com/store/vendrahub-store/orders" target="_blank" rel="noreferrer">Open Shopify Orders ↗</a></p>
+    <p className="admin-products-footnote">Order data is read from Shopify in 50-order pages. Customer fields may be limited by Shopify protected customer-data permissions. <a href="https://admin.shopify.com/store/vendrahub-store/orders" target="_blank" rel="noreferrer">Open Shopify Orders ↗</a></p>
   </section>;
 }
