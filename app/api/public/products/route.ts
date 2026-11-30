@@ -20,7 +20,7 @@ const PUBLIC_PRODUCTS_QUERY = `
   }
  }`;
 type CustomerOrdersResponse = {
-  orders: { nodes: Array<{
+  orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: Array<{
     id: string; name: string; createdAt: string; cancelledAt: string | null;
     displayFinancialStatus: string; displayFulfillmentStatus: string;
     totalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
   try {
    const email = user.email.trim().toLowerCase();
    const safeEmail = email.replace(/[^a-z0-9@._+-]/gi, "");
-   const data = await shopifyAdminGraphql<CustomerOrdersResponse>(CUSTOMER_ORDERS_QUERY, { first: 30, query: `email:${safeEmail}` });
+   const after = url.searchParams.get("after");\n   if (after && after.length > 512) return NextResponse.json({ error: "Invalid order cursor." }, { status: 400, headers: { "Cache-Control": "private, no-store" } });\n   const data = await shopifyAdminGraphql<CustomerOrdersResponse>(CUSTOMER_ORDERS_QUERY, { first: 30, after: after || null, query: `email:${safeEmail}` });
    const orders = data.orders.nodes.map(order => ({
     id: order.id, name: order.name, createdAt: order.createdAt, cancelledAt: order.cancelledAt,
     financialStatus: order.displayFinancialStatus, fulfillmentStatus: order.displayFulfillmentStatus,
@@ -120,7 +120,7 @@ export async function GET(request: NextRequest) {
      tracking: fulfillment.trackingInfo.filter(info => info.url || info.number).map(info => ({ company: info.company, number: info.number, url: info.url })),
     })),
    }));
-   return NextResponse.json({ orders, source: "shopify" }, { headers: { "Cache-Control": "private, no-store" } });
+   return NextResponse.json({ orders, pageInfo: data.orders.pageInfo, source: "shopify" }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
    console.error("Authenticated customer order lookup failed:", error instanceof Error ? error.message : String(error));
    return NextResponse.json({ error: "Order history is temporarily unavailable. Please try again later." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
