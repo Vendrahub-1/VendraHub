@@ -15,15 +15,6 @@ export async function GET() {
   const auth = await requireAdminOwner();
   if ('response' in auth) return auth.response;
 
-  const { data: assurance } =
-    await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-
-  if (assurance?.currentLevel !== "aal2") {
-    return NextResponse.json(
-      { error: "Authenticator verification required." },
-      { status: 403 },
-    );
-  }
 
   try {
     const data = await shopifyAdminGraphql<ShopIdentity>(
