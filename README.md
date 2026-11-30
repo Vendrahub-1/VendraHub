@@ -84,7 +84,7 @@ npm run build
 npm run dev
 ```
 
-The GitHub Actions workflow `.github/workflows/build.yml` runs the vinext compatibility check, TypeScript verification and Next.js production build on pushes and pull requests. A successful build does not replace authenticated customer/admin acceptance testing against the connected Shopify and Supabase services.
+The GitHub Actions workflow `.github/workflows/build.yml` runs the vinext compatibility check, TypeScript verification and Next.js production build on pushes and pull requests. A push to `main` also deploys the customer and admin Workers to Cloudflare production. A successful build does not replace authenticated customer/admin acceptance testing against the connected Shopify and Supabase services.
 
 ## Android packaging
 
@@ -93,8 +93,10 @@ The repository includes Capacitor configuration for Android packaging. APK gener
 
 ## Admin UI scope
 
-- **Inventory:** reads Shopify variant quantities and tracking state. Reorder thresholds, location-level stock and inventory write actions are not implemented in this screen.
-- **Customer support:** reads support tickets from Supabase. Ticket status changes use the protected owner endpoint and are audited. Customer replies and staff assignment are not available yet.
+- **Inventory:** reads paginated Shopify variant stock by location, tracks SKUs, calculates low-stock/out-of-stock alerts from saved reorder thresholds, and records audited owner approval requests for stock adjustments. Approval does not execute a Shopify stock mutation.
+- **Customers:** searches and paginates Shopify customer records. Directory contact details are masked; full records, saved addresses and recent order history load on demand in the owner-only view.
+- **Customer support:** assigns cases to active staff with customer-support permissions, scopes staff access to their assigned cases, supports public in-app replies and private internal notes, and tracks open, in-progress, waiting, resolved and closed states. Supabase RLS prevents customers from reading internal notes. Email/SMS delivery is not connected.
+- **Orders:** provides paginated order details and audited owner approval requests for fulfilment, cancellation and refunds. Approval records do not execute Shopify order mutations.
 - **Settings:** provides a review-only view of store identity, preferences, security and operational controls. Preferences cannot be saved until a settings store and audited update endpoint are implemented.
 
-These screens do not enable checkout, payments, supplier purchasing, product imports, fulfilment automation or live inventory changes.
+Checkout, payments, supplier purchasing, product imports and live fulfilment/inventory mutations remain separately gated. Customer/admin acceptance tests against authenticated production sessions and real support tickets are still required.
