@@ -56,7 +56,7 @@ export async function POST(request:NextRequest){
  if(!body||typeof body!=='object')return json({error:'Invalid request.'},400);
  const input=body as {ticketId?:unknown;message?:unknown;isInternal?:unknown};
  if(typeof input.ticketId!=='string'||!/^[0-9a-f-]{36}$/i.test(input.ticketId))return json({error:'A valid ticket ID is required.'},400);
- if(typeof input.message!=='string'||input.message.trim().length<1||input.message.trim().length>10000)return json({error:'Reply must contain between 1 and 10,000 characters.'},400);
+ if(typeof input.message!=='string'||input.message.trim().length<1||input.message.trim().length>5000)return json({error:'Reply must contain between 1 and 5,000 characters.'},400);
  const isInternal=input.isInternal===true;
  const {data:ticket}=await auth.supabase.from('support_tickets').select('id').eq('id',input.ticketId).maybeSingle();
  if(!ticket)return json({error:'Support ticket not found.'},404);
