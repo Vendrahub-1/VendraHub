@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/lib/supabase/config';
 import { ADMIN_RECOVERY_COOKIE, verifyAdminRecoveryProof } from '@/lib/admin-recovery';
 
+const OWNER_AUTH_USER_ID = 'b4c34a00-81ce-4782-bcf1-0736a9c497c4';
 const OWNER_EMAIL = 'vendrahub@hotmail.com';
 
 export async function middleware(request: NextRequest) {
@@ -78,7 +79,7 @@ export async function middleware(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser();
   if (isAdminLogin) {
-    if (user?.email?.toLowerCase() === OWNER_EMAIL) {
+    if (user?.id === OWNER_AUTH_USER_ID && user.email?.toLowerCase() === OWNER_EMAIL && user.email_confirmed_at) {
       const { data: level } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (level?.currentLevel === 'aal2') return NextResponse.redirect(new URL('/admin', request.url));
       if (level?.nextLevel === 'aal2') return NextResponse.redirect(new URL('/admin/mfa', request.url));
@@ -96,7 +97,7 @@ export async function middleware(request: NextRequest) {
         ? NextResponse.json({ error: 'A verified recovery session is required.' }, { status: 401 })
         : NextResponse.redirect(new URL(destination, request.url));
     }
-    if (user.email?.toLowerCase() !== OWNER_EMAIL) {
+    if (user.id !== OWNER_AUTH_USER_ID || user.email?.toLowerCase() !== OWNER_EMAIL || !user.email_confirmed_at) {
       return isApi
         ? NextResponse.json({ error: 'Owner access only.' }, { status: 403 })
         : NextResponse.redirect(new URL('/admin/login?error=not_authorised', request.url));
