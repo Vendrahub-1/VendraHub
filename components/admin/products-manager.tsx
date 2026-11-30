@@ -25,6 +25,11 @@ export default function ProductsManager() {
  const [editing, setEditing] = useState<Product | null>(null);
  const [creating, setCreating] = useState(false);
  const [form, setForm] = useState<ProductForm>(emptyForm);
+ const [optionName, setOptionName] = useState('');
+ const [optionValuesText, setOptionValuesText] = useState('');
+ const [variantPrice, setVariantPrice] = useState('');
+ const [variantSku, setVariantSku] = useState('');
+ const [variantSelections, setVariantSelections] = useState<Record<string, string>>({});
 
  const load = useCallback(async () => {
   setLoading(true); setError('');
@@ -46,6 +51,8 @@ export default function ProductsManager() {
   const variant = product.variants.nodes[0];
   setEditing(product); setCreating(false);
   setForm({ title: product.title, description: product.descriptionHtml.replace(/<[^>]*>/g, ' '), vendor: product.vendor, productType: product.productType, price: variant?.price ?? '', sku: variant?.sku ?? '', imageUrl: '', tags: product.tags.join(', '), variants: product.variants.nodes.map(item => ({ id: item.id, title: item.title, price: item.price, sku: item.sku ?? '' })) });
+  setVariantSelections(Object.fromEntries(product.options.filter(option => option.name.toLowerCase() !== 'title').map(option => [option.id, option.optionValues[0]?.name ?? ''])));
+  setVariantPrice(''); setVariantSku(''); setOptionName(''); setOptionValuesText('');
   setNotice('');
  };
  const closeForm = () => { if (!saving) { setCreating(false); setEditing(null); } };
@@ -62,6 +69,32 @@ export default function ProductsManager() {
    setNotice(data.warning ? 'Product saved with a warning: ' + data.warning : data.message || 'Product saved.');
    await load();
   } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save product.'); }
+  finally { setSaving(false); }
+ }
+
+ async function createProductOption() {
+  if (!editing) return;
+  setSaving(true); setError(''); setNotice('');
+  try {
+   const values = optionValuesText.split(',').map(value => value.trim()).filter(Boolean);
+   const response = await fetch('/api/admin/products/' + encodeURIComponent(editing.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create-option', optionName, values }) });
+   const data = await response.json();
+   if (!response.ok) throw new Error(data.error || 'Could not create product option.');
+   setNotice(data.message); setEditing(null); await load();
+  } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not create product option.'); }
+  finally { setSaving(false); }
+ }
+
+ async function addProductVariant() {
+  if (!editing) return;
+  setSaving(true); setError(''); setNotice('');
+  try {
+   const optionValues = editing.options.filter(option => option.name.toLowerCase() !== 'title').map(option => ({ optionId: option.id, value: variantSelections[option.id] ?? '' }));
+   const response = await fetch('/api/admin/products/' + encodeURIComponent(editing.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'add-variant', optionValues, price: variantPrice, sku: variantSku }) });
+   const data = await response.json();
+   if (!response.ok) throw new Error(data.error || 'Could not add product variant.');
+   setNotice(data.message); setEditing(null); await load();
+  } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not add product variant.'); }
   finally { setSaving(false); }
  }
 
@@ -105,6 +138,20 @@ export default function ProductsManager() {
     {!editing && <><label>Initial variant price *<input required type="number" min="0" step="0.01" value={form.price} onChange={event => setField('price', event.target.value)} /></label><label>Initial variant SKU<input maxLength={100} value={form.sku} onChange={event => setField('sku', event.target.value)} /></label></>}
     {editing && <div className="admin-product-description"><strong>Variant prices and SKUs</strong><p>Each existing variant is saved together. Shopify rejects the whole variant batch if one row is invalid.</p>{form.variants.map((variant, index) => <div key={variant.id} className="admin-product-form-grid"><label>{variant.title} — price *<input required type="number" min="0" step="0.01" value={variant.price} onChange={event => setForm(current => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, price: event.target.value } : item) }))} /></label><label>{variant.title} — SKU<input maxLength={100} value={variant.sku} onChange={event => setForm(current => ({ ...current, variants: current.variants.map((item, itemIndex) => itemIndex === index ? { ...item, sku: event.target.value } : item) }))} /></label></div>)}</div>}
     <label>Additional product image URL (HTTPS)<input type="url" value={form.imageUrl} onChange={event => setField('imageUrl', event.target.value)} placeholder="https://…" /></label>
+    {editing && <div className="admin-product-description">
+     <strong>Variant options and SKU management</strong>
+     <p>Existing variants can be repriced and have SKUs updated above. Adding options may generate new variants in Shopify. Variant deletion is intentionally not exposed.</p>
+     <label>New option name<input value={optionName} onChange={event => setOptionName(event.target.value)} placeholder="Size or Color" maxLength={100} /></label>
+     <label>Option values (comma separated)<input value={optionValuesText} onChange={event => setOptionValuesText(event.target.value)} placeholder="Small, Medium, Large" /></label>
+     <button type="button" className="admin-products-secondary" disabled={saving || !optionName.trim() || !optionValuesText.trim()} onClick={() => void createProductOption()}>Create option and generate variants</button>
+     {editing.options.some(option => option.name.toLowerCase() !== 'title' && option.optionValues.length > 0) && <>
+      <h4>Add a variant</h4>
+      {editing.options.filter(option => option.name.toLowerCase() !== 'title').map(option => <label key={option.id}>{option.name}<select value={variantSelections[option.id] ?? ''} onChange={event => setVariantSelections(current => ({ ...current, [option.id]: event.target.value }))}>{option.optionValues.map(value => <option key={value.id} value={value.name}>{value.name}</option>)}</select></label>)}
+      <label>Variant price<input type="number" min="0" step="0.01" value={variantPrice} onChange={event => setVariantPrice(event.target.value)} /></label>
+      <label>Variant SKU<input maxLength={100} value={variantSku} onChange={event => setVariantSku(event.target.value)} /></label>
+      <button type="button" className="admin-products-primary" disabled={saving || !variantPrice || !editing.options.some(option => option.name.toLowerCase() !== 'title')} onClick={() => void addProductVariant()}>Add variant</button>
+     </>}
+    </div>}
     <label className="admin-product-description">Description<textarea rows={5} maxLength={10000} value={form.description} onChange={event => setField('description', event.target.value)} /></label>
     <label>Tags (comma separated)<input value={form.tags} onChange={event => setField('tags', event.target.value)} placeholder="new, featured, clothing" /></label>
    </div>
