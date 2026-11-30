@@ -6,11 +6,11 @@ type Match = {
   orderId: string; orderName: string; createdAt: string; currency: string; orderTotal: number;
   orderFinancialStatus: string; shopifyCaptured: number; localRecordedPayments: number | null;
   shopifyRefunded: number; localRecordedRefunds: number | null; paymentMatch: string; refundMatch: string;
-  transactionCount: number; refundCount: number;
+  transactionCount: number; refundCount: number; settlementMatch: string; settlementNet: number; settlementCurrency: string | null; settlementTransactionCount: number;
 };
 type Data = {
   orders: Match[]; pageInfo: { hasNextPage: boolean; endCursor: string | null };
-  summary: { ordersChecked: number; paymentMatched: number; paymentExceptions: number; refundMatched: number; refundExceptions: number };
+  summary: { ordersChecked: number; paymentMatched: number; paymentExceptions: number; refundMatched: number; refundExceptions: number; settlementLinked: number };
   settlement: { status: string; payouts: Array<{ id: string; issuedAt: string; status: string; transactionType: string; externalTraceId: string | null; net: { amount: string; currencyCode: string } }>; message: string };
   note: string;
 };
@@ -40,13 +40,13 @@ export default function ReconciliationManager() {
       <article className="metric-card"><span>Orders checked</span><strong>{data?.summary.ordersChecked ?? '—'}</strong><small>Shopify order transactions</small></article>
       <article className="metric-card"><span>Payment matches</span><strong>{data?.summary.paymentMatched ?? '—'}</strong><small>Compared with local records</small></article>
       <article className="metric-card"><span>Payment exceptions</span><strong>{data?.summary.paymentExceptions ?? '—'}</strong><small>Missing or different local records</small></article>
-      <article className="metric-card"><span>Refund exceptions</span><strong>{data?.summary.refundExceptions ?? '—'}</strong><small>Refund records needing review</small></article>
+      <article className="metric-card"><span>Refund exceptions</span><strong>{data?.summary.refundExceptions ?? '—'}</strong><small>Refund records needing review</small></article><article className="metric-card"><span>Settlements linked</span><strong>{data?.summary.settlementLinked ?? '—'}</strong><small>Orders linked to payout transactions</small></article>
     </div>
     {error && <p className="admin-products-error" role="alert">{error}</p>}
     <section className="admin-card admin-data-panel">
       <div className="card-heading"><div><h3>Order, payment and refund matching</h3><p>Shopify is the source for actual transactions. VendraHub records are compared, not fabricated.</p></div><button type="button" className="admin-products-secondary" onClick={() => void load()} disabled={loading}>Refresh</button></div>
       {loading ? <div className="admin-empty">Loading reconciliation…</div> : !data?.orders.length ? <div className="admin-empty"><strong>No Shopify orders to reconcile yet</strong><p>When orders are placed, this report will compare captured payments and refunds against VendraHub records.</p></div> :
-      <div className="admin-table-wrap"><table className="admin-data-table"><thead><tr><th>Order</th><th>Shopify payment</th><th>VendraHub payment</th><th>Payment match</th><th>Shopify refunds</th><th>VendraHub refunds</th><th>Refund match</th></tr></thead><tbody>{data.orders.map(order => <tr key={order.orderId}><td><strong>{order.orderName}</strong><br/><small>{new Date(order.createdAt).toLocaleDateString()}</small></td><td>{fmt(order.shopifyCaptured, order.currency)}</td><td>{fmt(order.localRecordedPayments, order.currency)}</td><td><span className={order.paymentMatch === 'matched' ? 'state' : 'state state-paused'}>{pretty(order.paymentMatch)}</span></td><td>{fmt(order.shopifyRefunded, order.currency)}</td><td>{fmt(order.localRecordedRefunds, order.currency)}</td><td><span className={order.refundMatch === 'matched' ? 'state' : 'state state-paused'}>{pretty(order.refundMatch)}</span></td></tr>)}</tbody></table></div>}
+      <div className="admin-table-wrap"><table className="admin-data-table"><thead><tr><th>Order</th><th>Shopify payment</th><th>VendraHub payment</th><th>Payment match</th><th>Shopify refunds</th><th>VendraHub refunds</th><th>Refund match</th><th>Settlement</th><th>Settlement net</th></tr></thead><tbody>{data.orders.map(order => <tr key={order.orderId}><td><strong>{order.orderName}</strong><br/><small>{new Date(order.createdAt).toLocaleDateString()}</small></td><td>{fmt(order.shopifyCaptured, order.currency)}</td><td>{fmt(order.localRecordedPayments, order.currency)}</td><td><span className={order.paymentMatch === 'matched' ? 'state' : 'state state-paused'}>{pretty(order.paymentMatch)}</span></td><td>{fmt(order.shopifyRefunded, order.currency)}</td><td>{fmt(order.localRecordedRefunds, order.currency)}</td><td><span className={order.refundMatch === 'matched' ? 'state' : 'state state-paused'}>{pretty(order.refundMatch)}</span></td><td><span className={order.settlementMatch === 'linked_to_payout' ? 'state' : 'state state-paused'}>{pretty(order.settlementMatch)}</span></td><td>{order.settlementCurrency ? fmt(order.settlementNet, order.settlementCurrency) : '—'}</td></tr>)}</tbody></table></div>}
       {data?.pageInfo.hasNextPage && after && <div style={{padding:'1rem',textAlign:'center'}}><button type="button" className="admin-products-secondary" disabled={more} onClick={() => void load(after)}>{more ? 'Loading…' : 'Load more orders'}</button></div>}
     </section>
     <section className="admin-card admin-data-panel">
