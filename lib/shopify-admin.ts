@@ -64,38 +64,41 @@ async function getShopifyConfig() {
 }
 
 export async function getShopifyAdminAccessToken(): Promise<string> {
-  const adminAccessToken = await firstConfigured(
+  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+
+  const { domain, clientId, clientSecret } = await getShopifyConfig();
+  const staticToken = await firstConfigured(
     "SHOPIFY_ADMIN_API_ACCESS_TOKEN",
     "SHOPIFY_ADMIN_API_TOKEN",
     "SHOPIFY_ADMIN_ACCESS_TOKEN",
   );
-  if (adminAccessToken) return adminAccessToken;
 
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+  // Prefer Shopify's short-lived app token when client credentials are configured.
+  // This avoids continuing to use a stale/invalid manually stored Admin token.
+  if (clientId && clientSecret) {
+    const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
 
-  const { domain, clientId, clientSecret } = await getShopifyConfig();
-  if (!clientId || !clientSecret) {
-    throw new Error("Shopify Admin API access token is missing, and admin client credentials are not configured for token exchange.");
+    const payload = (await response.json().catch(() => ({}))) as ShopifyTokenResponse;
+    if (!response.ok) {
+      const errorCode = typeof payload.error === "string" ? payload.error :
+        typeof payload.error_description === "string" ? payload.error_description.slice(0, 80) : "unknown";
+      throw new Error(`Shopify Admin token exchange failed (${response.status}): ${errorCode}.`);
+    }
+    if (!payload.access_token) throw new Error("Shopify did not return an Admin API access token.");
+
+    const lifetime = Math.max(60, Number(payload.expires_in ?? 86_399));
+    cachedToken = { value: payload.access_token, expiresAt: Date.now() + lifetime * 1000 };
+    return cachedToken.value;
   }
-  const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
-  });
 
-  const payload = (await response.json().catch(() => ({}))) as ShopifyTokenResponse;
-  if (!response.ok) {
-    const errorCode = typeof payload.error === "string" ? payload.error :
-      typeof payload.error_description === "string" ? payload.error_description.slice(0, 80) : "unknown";
-    throw new Error(`Shopify Admin token exchange failed (${response.status}): ${errorCode}.`);
-  }
-  if (!payload.access_token) throw new Error("Shopify did not return an Admin API access token.");
-
-  const lifetime = Math.max(60, Number(payload.expires_in ?? 86_399));
-  cachedToken = { value: payload.access_token, expiresAt: Date.now() + lifetime * 1000 };
-  return cachedToken.value;
+  if (staticToken) return staticToken;
+  throw new Error("Shopify Admin credentials are missing. Configure SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET, or SHOPIFY_ADMIN_ACCESS_TOKEN.");
 }
 
 export async function shopifyAdminGraphql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
