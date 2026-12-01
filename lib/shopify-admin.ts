@@ -50,12 +50,13 @@ async function firstConfigured(...names: string[]): Promise<string | undefined> 
 }
 
 async function getShopifyConfig() {
-  const [rawDomain, clientId, clientSecret] = await Promise.all([
-    firstConfigured("SHOPIFY_STORE_ADMIN_DOMAIN", "SHOPIFY_ADMIN_STORE_DOMAIN", "SHOPIFY_STORE_DOMAIN"),
+  const [clientId, clientSecret] = await Promise.all([
     firstConfigured("SHOPIFY_ADMIN_CLIENT_ID", "SHOPIFY_CLIENT_ID"),
     firstConfigured("SHOPIFY_ADMIN_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET"),
   ]);
-  const domain = rawDomain?.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '');
+  // This VendraHub Admin integration is intentionally pinned to the store
+  // explicitly selected by the merchant for financial reconciliation.
+  const domain = "cgexzb-0z.myshopify.com";
 
   if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error("Shopify admin store domain is missing or invalid. Configure SHOPIFY_STORE_ADMIN_DOMAIN or SHOPIFY_STORE_DOMAIN.");
@@ -64,8 +65,6 @@ async function getShopifyConfig() {
 }
 
 export async function getShopifyAdminAccessToken(): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
-
   const { domain, clientId, clientSecret } = await getShopifyConfig();
   const staticToken = await firstConfigured(
     "SHOPIFY_ADMIN_API_ACCESS_TOKEN",
@@ -73,8 +72,12 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
     "SHOPIFY_ADMIN_ACCESS_TOKEN",
   );
 
-  // Prefer Shopify's short-lived app token when client credentials are configured.
-  // This avoids continuing to use a stale/invalid manually stored Admin token.
+  // The merchant has supplied a server-side Admin API token for this store.
+  // Use it first; the client-credentials grant is only a fallback.
+  if (staticToken) return staticToken;
+
+  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+
   if (clientId && clientSecret) {
     const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
       method: "POST",
