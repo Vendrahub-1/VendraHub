@@ -127,7 +127,7 @@ export default function SuppliersManager() {
       const status = record?.connection_status || 'not_connected';
       const connected = status === 'connected';
       const detail = connected
-        ? 'Shopify app authorisation recorded in VendraHub'
+        ? 'VendraHub connection record is marked connected; confirm the supplier app opens successfully'
         : status === 'pending_authorisation'
           ? 'Waiting for Shopify app authorisation to complete'
           : status === 'error'
@@ -172,6 +172,9 @@ export default function SuppliersManager() {
         <span className="state">{connectedCount} of {providers.length} verified</span>
       </div>
 
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
+        <a className="admin-products-secondary" href={`${SHOPIFY_ADMIN}/apps`} target="_blank" rel="noopener noreferrer">Manage installed Shopify apps</a>
+      </div>
       <div className="admin-metrics">
         {providers.map(provider => {
           const state = states[provider.id];
