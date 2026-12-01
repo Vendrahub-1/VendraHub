@@ -10,10 +10,34 @@ async function runtimeEnv(name: string): Promise<string | undefined> {
 }
 
 type CjEnvelope<T> = { code?: number; result?: boolean; success?: boolean; message?: string; data?: T };
+let cachedCjToken: { value: string; expiresAt: number } | null = null;
+
+async function getCjAccessToken(): Promise<string> {
+  const configuredToken = await runtimeEnv('CJ_ACCESS_TOKEN');
+  if (configuredToken?.trim()) return configuredToken.trim();
+  const apiKey = await runtimeEnv('CJ_API_KEY');
+  if (!apiKey?.trim()) throw new Error('CJ_API_KEY or CJ_ACCESS_TOKEN is not configured in the Cloudflare Worker.');
+  if (cachedCjToken && cachedCjToken.expiresAt > Date.now() + 60_000) return cachedCjToken.value;
+
+  const response = await fetch(`${CJ_API_BASE}/authentication/getAccessToken`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: apiKey.trim() }),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(`CJ authentication failed (${response.status}).`);
+  const payload = await response.json() as CjEnvelope<{ accessToken?: string; accessTokenExpiryDate?: string }>;
+  if (payload.code !== 200 || payload.result === false || !payload.data?.accessToken) {
+    throw new Error(payload.message || 'CJ rejected the configured API key.');
+  }
+  const expiry = payload.data.accessTokenExpiryDate ? Date.parse(payload.data.accessTokenExpiryDate) : Date.now() + 60 * 24 * 60 * 60 * 1000;
+  cachedCjToken = { value: payload.data.accessToken, expiresAt: Number.isFinite(expiry) ? expiry : Date.now() + 60 * 24 * 60 * 60 * 1000 };
+  return cachedCjToken.value;
+}
 
 async function cjRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const accessToken = await runtimeEnv('CJ_ACCESS_TOKEN');
-  if (!accessToken) throw new Error('CJ_ACCESS_TOKEN is not configured in the Cloudflare Worker.');
+  const accessToken = await getCjAccessToken();
   const response = await fetch(`${CJ_API_BASE}${path}`, {
     ...init,
     headers: {
@@ -127,6 +151,16 @@ export async function getCjProductAndShippingQuote(input: {
     shippingOptions,
     inventoryByOrigin,
     quotedAt: new Date().toISOString(),
+  };
+}
+
+
+export async function verifyCjConnection(): Promise<{ connected: true; sandbox: boolean | null; checkedAt: string }> {
+  const settings = await cjRequest<{ isSandbox?: boolean }>('/setting/get');
+  return {
+    connected: true,
+    sandbox: typeof settings.isSandbox === 'boolean' ? settings.isSandbox : null,
+    checkedAt: new Date().toISOString(),
   };
 }
 
