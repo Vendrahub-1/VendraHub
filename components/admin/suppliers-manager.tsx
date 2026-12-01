@@ -169,7 +169,7 @@ export default function SuppliersManager() {
           <h3>Supplier integrations</h3>
           <p>Manage supplier apps for the VendraHub Shopify store. Connection badges are based on live API checks or saved Shopify authorisation records; opening an app does not mark it connected.</p>
         </div>
-        <span className="state">{connectedCount} of {providers.length} verified</span>
+        <span className="state">{connectedCount} of {providers.length} connected records</span>
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
