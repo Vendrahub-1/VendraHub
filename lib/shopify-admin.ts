@@ -86,9 +86,15 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
 
     const payload = (await response.json().catch(() => ({}))) as ShopifyTokenResponse;
     if (!response.ok) {
-      const errorCode = typeof payload.error === "string" ? payload.error :
-        typeof payload.error_description === "string" ? payload.error_description.slice(0, 80) : "unknown";
-      throw new Error(`Shopify Admin token exchange failed (${response.status}): ${errorCode}.`);
+      const errorCode = typeof payload.error === "string" ? payload.error : "unknown";
+      const errorDetail = typeof payload.error_description === "string"
+        ? safeProviderMessage(payload.error_description)
+        : "";
+      throw new Error(
+        `Shopify Admin token exchange failed (${response.status}): ${errorCode}` +
+        (errorDetail ? ` — ${errorDetail}` : "") +
+        "."
+      );
     }
     if (!payload.access_token) throw new Error("Shopify did not return an Admin API access token.");
 
