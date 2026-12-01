@@ -37,7 +37,7 @@ if (!config.includes("WORKER_SELF_REFERENCE:")) {
 
 // Match the existing production service binding environment so Wrangler does not
 // interpret this as a destructive remote-configuration change.
-const serviceBindingWithOptionalEnvironment = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"(?:,\s*environment:\s*"production")?\s*\}\)/;
+const serviceBindingWithOptionalEnvironment = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"(?:,\s*environment:\s*"production")?\s*\}\s*(?:as\s+never)?\)/;
 if (!serviceBindingWithOptionalEnvironment.test(config)) {
   throw new Error("Unexpected vinext config: unable to verify the admin production service binding.");
 }
