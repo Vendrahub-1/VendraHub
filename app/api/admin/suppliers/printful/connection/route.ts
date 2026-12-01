@@ -12,35 +12,21 @@ export async function GET() {
   try {
     const result = await verifyPrintfulConnection();
     const checkedAt = new Date().toISOString();
-    const { data: current, error: readError } = await auth.supabase
+    const { data: saved, error: saveError } = await auth.supabase
       .from('supplier_connections')
-      .select('metadata')
-      .eq('supplier_code', 'printful')
-      .maybeSingle();
-
-    if (readError) throw new Error('Printful authenticated, but its connection record could not be read.');
-
-    const existingMetadata = current?.metadata && typeof current.metadata === 'object' && !Array.isArray(current.metadata)
-      ? current.metadata as Record<string, unknown>
-      : {};
-    const { error: saveError } = await auth.supabase
-      .from('supplier_connections')
-      .upsert({
-        supplier_code: 'printful',
+      .update({
         connection_status: 'connected',
         integration_method: 'direct_api',
         last_checked_at: checkedAt,
         updated_at: checkedAt,
-        metadata: {
-          ...existingMetadata,
-          verification: 'live_api',
-          store_id: result.store.id,
-          store_name: result.store.name,
-          store_type: result.store.type,
-        },
-      }, { onConflict: 'supplier_code' });
+      })
+      .eq('supplier_code', 'printful')
+      .select('supplier_code')
+      .maybeSingle();
 
-    if (saveError) throw new Error('Printful authenticated, but VendraHub could not save its connection status.');
+    if (saveError || !saved) {
+      throw new Error('Printful authenticated, but VendraHub could not save its connection status.');
+    }
 
     return NextResponse.json({ ...result, saved: true, checkedAt }, {
       headers: { 'Cache-Control': 'private, no-store' },
