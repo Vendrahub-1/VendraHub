@@ -2,12 +2,21 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+type SupplierId = 'cj' | 'printful' | 'syncee' | 'dsers';
+
 type ConnectionState = {
   checked: boolean;
   loading: boolean;
   connected: boolean;
   detail: string;
   error: string;
+};
+
+type SupplierRecord = {
+  supplier_code: string;
+  connection_status: string;
+  integration_method?: string;
+  last_checked_at?: string | null;
 };
 
 const initial: ConnectionState = {
@@ -18,35 +27,117 @@ const initial: ConnectionState = {
   error: '',
 };
 
-const providers = [
-  { id: 'cj', name: 'CJ Dropshipping', description: 'Product sourcing, live inventory, shipping quotes and fulfilment.', endpoint: '/api/admin/suppliers/cj/connection' },
-  { id: 'printful', name: 'Printful', description: 'Print-on-demand products and fulfilment for supported apparel and lifestyle items.', endpoint: '/api/admin/suppliers/printful/connection' },
-] as const;
+const providers: Array<{
+  id: SupplierId;
+  name: string;
+  description: string;
+  appHandle: string;
+  appStoreUrl: string;
+  endpoint?: string;
+  verification: 'live_api' | 'shopify_authorisation';
+}> = [
+  {
+    id: 'syncee',
+    name: 'Syncee',
+    description: 'Fashion, clothing, footwear, bags, accessories, beauty and lifestyle products from marketplace suppliers.',
+    appHandle: 'syncee-1',
+    appStoreUrl: 'https://apps.shopify.com/syncee-1',
+    verification: 'shopify_authorisation',
+  },
+  {
+    id: 'cj',
+    name: 'CJ Dropshipping',
+    description: 'Product sourcing, supplier catalogue, live inventory, shipping quotes and fulfilment.',
+    appHandle: 'cucheng',
+    appStoreUrl: 'https://apps.shopify.com/cucheng',
+    endpoint: '/api/admin/suppliers/cj/connection',
+    verification: 'live_api',
+  },
+  {
+    id: 'dsers',
+    name: 'DSers',
+    description: 'AliExpress and other marketplace sourcing, product imports, order processing and tracking synchronisation.',
+    appHandle: 'dsers',
+    appStoreUrl: 'https://apps.shopify.com/dsers',
+    verification: 'shopify_authorisation',
+  },
+  {
+    id: 'printful',
+    name: 'Printful',
+    description: 'Print-on-demand apparel, bags, footwear and lifestyle products with fulfilment.',
+    appHandle: 'printful',
+    appStoreUrl: 'https://apps.shopify.com/printful',
+    endpoint: '/api/admin/suppliers/printful/connection',
+    verification: 'live_api',
+  },
+];
+
+const SHOPIFY_ADMIN = 'https://admin.shopify.com/store/cgexzb-0z';
 
 export default function SuppliersManager() {
-  const [states, setStates] = useState<Record<string, ConnectionState>>({
+  const [states, setStates] = useState<Record<SupplierId, ConnectionState>>({
     cj: initial,
     printful: initial,
+    syncee: initial,
+    dsers: initial,
   });
 
-  const check = useCallback(async (id: 'cj' | 'printful') => {
+  const check = useCallback(async (id: SupplierId) => {
     const provider = providers.find(item => item.id === id)!;
-    setStates(current => ({ ...current, [id]: { ...current[id], loading: true, error: '' } }));
+    setStates(current => ({
+      ...current,
+      [id]: { ...current[id], loading: true, error: '' },
+    }));
+
     try {
-      const response = await fetch(provider.endpoint, { cache: 'no-store' });
-      const payload = await response.json() as {
-        connected?: boolean;
-        sandbox?: boolean | null;
-        store?: { id?: number; name?: string; type?: string | null };
-        error?: string;
-      };
-      if (!response.ok || payload.connected !== true) {
-        throw new Error(payload.error || 'The provider did not confirm a connection.');
+      if (provider.verification === 'live_api' && provider.endpoint) {
+        const response = await fetch(provider.endpoint, { cache: 'no-store' });
+        const payload = await response.json() as {
+          connected?: boolean;
+          sandbox?: boolean | null;
+          store?: { id?: number; name?: string; type?: string | null };
+          error?: string;
+        };
+        if (!response.ok || payload.connected !== true) {
+          throw new Error(payload.error || 'The supplier did not confirm a live API connection.');
+        }
+
+        const detail = id === 'cj'
+          ? (payload.sandbox === true
+            ? 'CJ API authenticated · sandbox account'
+            : payload.sandbox === false
+              ? 'CJ API authenticated · live account'
+              : 'CJ API authenticated')
+          : `Printful API authenticated · ${payload.store?.name || 'store verified'}`;
+
+        setStates(current => ({
+          ...current,
+          [id]: { checked: true, loading: false, connected: true, detail, error: '' },
+        }));
+        return;
       }
-      const detail = id === 'cj'
-        ? (payload.sandbox === true ? 'Connected · sandbox account' : payload.sandbox === false ? 'Connected · live account' : 'Connected · account verified')
-        : `Connected · ${payload.store?.name || 'Printful store'}`;
-      setStates(current => ({ ...current, [id]: { checked: true, loading: false, connected: true, detail, error: '' } }));
+
+      const response = await fetch('/api/admin/dashboard', { cache: 'no-store' });
+      const payload = await response.json() as { suppliers?: SupplierRecord[]; error?: string };
+      if (!response.ok || !Array.isArray(payload.suppliers)) {
+        throw new Error(payload.error || 'Could not read the saved Shopify app authorisation status.');
+      }
+
+      const record = payload.suppliers.find(item => item.supplier_code === id);
+      const status = record?.connection_status || 'not_connected';
+      const connected = status === 'connected';
+      const detail = connected
+        ? 'Shopify app authorisation recorded in VendraHub'
+        : status === 'pending_authorisation'
+          ? 'Waiting for Shopify app authorisation to complete'
+          : status === 'error'
+            ? 'The last saved connection attempt reported an error'
+            : 'Shopify app authorisation has not been confirmed';
+
+      setStates(current => ({
+        ...current,
+        [id]: { checked: true, loading: false, connected, detail, error: '' },
+      }));
     } catch (error) {
       setStates(current => ({
         ...current,
@@ -61,42 +152,90 @@ export default function SuppliersManager() {
     }
   }, []);
 
-  useEffect(() => {
-    void check('cj');
-    void check('printful');
+  const checkAll = useCallback(() => {
+    providers.forEach(provider => void check(provider.id));
   }, [check]);
+
+  useEffect(() => {
+    checkAll();
+  }, [checkAll]);
+
+  const connectedCount = providers.filter(provider => states[provider.id].connected).length;
 
   return (
     <section className="admin-card admin-settings-card" style={{ marginBottom: '1rem' }}>
       <div className="card-heading">
         <div>
-          <h3>Supplier connections</h3>
-          <p>Read-only connection checks. No products are imported, no orders are placed and no supplier is charged by these checks.</p>
+          <h3>Supplier integrations</h3>
+          <p>Manage supplier apps for the VendraHub Shopify store. Connection badges are based on live API checks or saved Shopify authorisation records; opening an app does not mark it connected.</p>
         </div>
-        <span className="state">Live checks</span>
+        <span className="state">{connectedCount} of {providers.length} verified</span>
       </div>
+
       <div className="admin-metrics">
         {providers.map(provider => {
           const state = states[provider.id];
+          const openUrl = `${SHOPIFY_ADMIN}/apps/${provider.appHandle}`;
+
           return (
             <article className="metric-card" key={provider.id}>
               <span>{provider.name}</span>
-              <strong>{state.loading ? 'Checking…' : state.connected ? 'Connected' : state.checked ? 'Not connected' : 'Not checked'}</strong>
+              <strong>
+                {state.loading
+                  ? 'Checking…'
+                  : state.connected
+                    ? 'Connected'
+                    : state.checked
+                      ? 'Not connected'
+                      : 'Not checked'}
+              </strong>
               <small>{provider.description}</small>
+              <small>
+                {provider.verification === 'live_api'
+                  ? 'Verification: live supplier API authentication'
+                  : 'Verification: Shopify app authorisation record'}
+              </small>
               {state.detail && <small>{state.detail}</small>}
               {state.error && <small role="status">{state.error}</small>}
-              <button className="admin-products-primary" type="button" disabled={state.loading} onClick={() => void check(provider.id)}>
-                {state.loading ? 'Checking…' : 'Check connection'}
-              </button>
+
+              <div className="admin-supplier-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem' }}>
+                <a
+                  className="admin-products-primary"
+                  href={openUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open app
+                </a>
+                <a
+                  className="admin-products-primary"
+                  href={provider.appStoreUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Install / view listing
+                </a>
+                <button
+                  className="admin-products-primary"
+                  type="button"
+                  disabled={state.loading}
+                  onClick={() => void check(provider.id)}
+                >
+                  {state.loading ? 'Checking…' : 'Test connection'}
+                </button>
+              </div>
             </article>
           );
         })}
       </div>
+
       <div className="admin-empty" style={{ marginTop: '1rem' }}>
-        <strong>Other supplier connectors</strong>
-        <p>DSers and Syncee do not yet have active API integrations configured in this Worker. They are not marked connected.</p>
+        <strong>Product import safety</strong>
+        <p>Supplier products must first be reviewed for product quality, variants, stock, price and shipping to Nigeria. This screen does not import, publish, purchase or fulfil products automatically.</p>
       </div>
-      <p className="admin-products-footnote">CJ Dropshipping requires a server-side <code>CJ_API_KEY</code> (preferred) or <code>CJ_ACCESS_TOKEN</code> binding. Printful uses the existing server-side <code>PRINTFUL_API_TOKEN</code> binding. Secret values are never shown here.</p>
+      <p className="admin-products-footnote">
+        Target Shopify store: <code>cgexzb-0z.myshopify.com</code>. Supplier credentials remain server-side in Cloudflare. Syncee and DSers require their official Shopify app authorisation; a link or app installation alone is not proof of a completed connection.
+      </p>
     </section>
   );
 }
