@@ -24,6 +24,6 @@ export default function NotificationsManager() {
   <section className="admin-card admin-data-panel"><div className="card-heading"><div><h3>System alerts</h3><p>Infrastructure and operational health events.</p></div></div>
   {loading?<div className="admin-empty">Loading system alerts…</div>:alerts.length===0?<div className="admin-empty">No system alerts recorded.</div>:<div className="admin-approval-list">{alerts.map(a=><article className="admin-card admin-approval-card" key={a.id}><div className="card-heading"><div><p className="admin-kicker">{a.source} · {new Date(a.created_at).toLocaleString()}</p><h3>{a.message}</h3></div><span className={a.resolved_at?'state':'state state-paused'}>{a.resolved_at?'Resolved':a.severity}</span></div></article>)}</div>}
   </section>
-  <p className="admin-products-footnote">Email and SMS are deliberately disabled until a verified sender domain and an SMS provider/recipient are configured. Dashboard alerts remain available. Notification preferences are managed separately in Settings.</p>
+  <p className="admin-products-footnote">Email preferences remain disabled until MailChannels sender DNS is verified and a real owner-inbox test succeeds. The test button sends only to the authenticated VendraHub owner. Dashboard alerts remain available; SMS is not connected.</p>
  </section>;
 }
