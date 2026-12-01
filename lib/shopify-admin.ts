@@ -14,8 +14,8 @@ type ShopifyGraphqlResponse<T> = {
 export function safeProviderMessage(value: unknown): string {
   return String(value ?? 'Unknown provider error')
     .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-    .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-    .replace(/[\\r\\n]+/g, ' ')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[\r\n]+/g, ' ')
     .slice(0, 240);
 }
 
@@ -55,9 +55,9 @@ async function getShopifyConfig() {
     firstConfigured("SHOPIFY_ADMIN_CLIENT_ID", "SHOPIFY_CLIENT_ID"),
     firstConfigured("SHOPIFY_ADMIN_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET"),
   ]);
-  const domain = rawDomain?.trim().toLowerCase().replace(/^https?:\\/\\//, '').replace(/\\/$/, '');
+  const domain = rawDomain?.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '');
 
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(domain)) {
+  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error("Shopify admin store domain is missing or invalid. Configure SHOPIFY_STORE_ADMIN_DOMAIN or SHOPIFY_STORE_DOMAIN.");
   }
   return { domain, clientId, clientSecret };
@@ -77,7 +77,7 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
   if (!clientId || !clientSecret) {
     throw new Error("Shopify Admin API access token is missing, and admin client credentials are not configured for token exchange.");
   }
-  const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
+  const response = await fetch(\`https://\${domain}/admin/oauth/access_token\`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
@@ -89,7 +89,7 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
   if (!response.ok) {
     const errorCode = typeof payload.error === "string" ? payload.error :
       typeof payload.error_description === "string" ? payload.error_description.slice(0, 80) : "unknown";
-    throw new Error(`Shopify Admin token exchange failed (${response.status}): ${errorCode}.`);
+    throw new Error(\`Shopify Admin token exchange failed (\${response.status}): \${errorCode}.\`);
   }
   if (!payload.access_token) throw new Error("Shopify did not return an Admin API access token.");
 
@@ -105,7 +105,7 @@ export async function shopifyAdminGraphql<T>(query: string, variables?: Record<s
     firstConfigured("SHOPIFY_ADMIN_API_VERSION", "SHOPIFY_API_VERSION"),
   ]);
   const version = configuredVersion ?? "2026-10";
-  const response = await fetch(`https://${domain}/admin/api/${version}/graphql.json`, {
+  const response = await fetch(\`https://\${domain}/admin/api/\${version}/graphql.json\`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token },
     body: JSON.stringify({ query, variables }),
