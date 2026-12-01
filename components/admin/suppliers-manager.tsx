@@ -91,7 +91,7 @@ export default function SuppliersManager() {
 
     try {
       if (provider.verification === 'live_api' && provider.endpoint) {
-        const response = await fetch(provider.endpoint, { cache: 'no-store' });
+        const response = await fetch(provider.endpoint, { method: 'POST', cache: 'no-store' });
         const payload = await response.json() as {
           connected?: boolean;
           sandbox?: boolean | null;
