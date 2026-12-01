@@ -28,7 +28,7 @@ config = ensureOnce(
 if (!config.includes("WORKER_SELF_REFERENCE:")) {
   config = config.replace(
     /IMAGES:\s*bindings\.images\(\),?/,
-    (match) => `${match}\n      WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub", environment: "production" }),`,
+    (match) => `${match}\n      WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub", environment: "production" } as never),`,
   );
   if (!config.includes("WORKER_SELF_REFERENCE:")) {
     throw new Error("Unexpected vinext config: unable to add the VendraHub service binding.");
@@ -43,11 +43,11 @@ if (!serviceBindingWithOptionalEnvironment.test(config)) {
 }
 config = config.replace(
   serviceBindingWithOptionalEnvironment,
-  'WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub", environment: "production" })',
+  'WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub", environment: "production" } as never)',
 );
 
 if (workerName === "vendrahub" && !config.includes("OPENAI_MODEL:")) {
-  const serviceBinding = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub",\s*environment:\s*"production"\s*\}\),?/;
+  const serviceBinding = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub",\s*environment:\s*"production"\s*\}\s*as\s+never\),?/;
   if (!serviceBinding.test(config)) {
     throw new Error("Unexpected vinext config: unable to add the admin AI model binding.");
   }
