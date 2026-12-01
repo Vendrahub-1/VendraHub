@@ -196,7 +196,7 @@ export default function SuppliersManager() {
               <small>
                 {provider.verification === 'live_api'
                   ? 'Verification: live supplier API authentication'
-                  : 'Verification: Shopify app authorisation record'}
+                  : 'Verification: saved VendraHub connection record; confirm installation inside Shopify'}
               </small>
               {state.detail && <small>{state.detail}</small>}
               {state.error && <small role="status">{state.error}</small>}
@@ -224,7 +224,7 @@ export default function SuppliersManager() {
                   disabled={state.loading}
                   onClick={() => void check(provider.id)}
                 >
-                  {state.loading ? 'Checking…' : 'Test connection'}
+                  {state.loading ? 'Checking…' : provider.verification === 'live_api' ? 'Test connection' : 'Refresh status'}
                 </button>
               </div>
             </article>
