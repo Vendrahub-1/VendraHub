@@ -5,7 +5,7 @@ import { verifyCjConnection } from '@/lib/cj-dropshipping';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function GET() {
+export async function POST() {
   const auth = await requireAdminOwner();
   if ('response' in auth) return auth.response;
 
