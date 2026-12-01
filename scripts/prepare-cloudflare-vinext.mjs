@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
-const configPath = "cloudflare.config.ts";
+// Keep the generated admin service binding aligned with the existing production Worker.\nconst configPath = "cloudflare.config.ts";
 const workerName = process.env.CF_WORKER_NAME;
 
 if (!workerName || !["vendrahub", "vendrahub-customer"].includes(workerName)) {
