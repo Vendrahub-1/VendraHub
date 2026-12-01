@@ -103,6 +103,8 @@ jobs:
           check_rejected POST /api/admin/pricing/bulk '{"items":[]}'
           check_rejected POST /api/admin/pricing/recommend '{"pricing":{}}'
           check_rejected POST /api/admin/suppliers/cj/quote '{}'
+          check_rejected POST /api/admin/suppliers/cj/connection
+          check_rejected POST /api/admin/suppliers/printful/connection
           check_rejected GET /api/admin/finance/reconciliation
           check_rejected GET /api/admin/notifications
           check_rejected PATCH /api/admin/notifications '{}'
