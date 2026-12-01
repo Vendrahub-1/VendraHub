@@ -17,11 +17,12 @@ async function getStorefrontConfig() {
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1'),
   ]);
-  // All customer catalogue reads are pinned to the merchant-selected Shopify store.
-  // Do not silently fall back to a second Shopify account if a Worker binding is missing.
-  const domain = 'cgexzb-0z.myshopify.com';
+  // Customer catalogue reads use the explicitly configured merchant store.
+  // Never silently pin requests to a previous Shopify account.
+  const configuredDomain = (await runtimeEnv('SHOPIFY_STORE_DOMAIN'))?.trim();
+  const domain = (configuredDomain ?? '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
-    throw new Error('The configured Shopify store domain is invalid.');
+    throw new Error('SHOPIFY_STORE_DOMAIN must be set to the connected Shopify store domain.');
   }
   const tokens: StorefrontTokenCandidate[] = [
     { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },

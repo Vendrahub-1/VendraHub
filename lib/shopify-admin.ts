@@ -33,7 +33,7 @@ function formatGraphqlErrors(errors: unknown): string[] {
   });
 }
 
-let cachedToken: { value: string; expiresAt: number } | null = null;
+let cachedToken: { value: string; expiresAt: number; domain: string } | null = null;
 
 async function runtimeEnv(name: string): Promise<string | undefined> {
   try {
@@ -50,16 +50,14 @@ async function firstConfigured(...names: string[]): Promise<string | undefined> 
 }
 
 async function getShopifyConfig() {
-  const [clientId, clientSecret] = await Promise.all([
+  const [clientId, clientSecret, configuredDomain] = await Promise.all([
     firstConfigured("SHOPIFY_ADMIN_CLIENT_ID", "SHOPIFY_CLIENT_ID"),
     firstConfigured("SHOPIFY_ADMIN_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET"),
+    firstConfigured("SHOPIFY_STORE_DOMAIN", "SHOPIFY_STORE_ADMIN_DOMAIN"),
   ]);
-  // This VendraHub Admin integration is intentionally pinned to the store
-  // explicitly selected by the merchant for financial reconciliation.
-  const domain = "cgexzb-0z.myshopify.com";
-
+  const domain = (configuredDomain ?? "").replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
   if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
-    throw new Error("Shopify admin store domain is missing or invalid. Configure SHOPIFY_STORE_ADMIN_DOMAIN or SHOPIFY_STORE_DOMAIN.");
+    throw new Error("Shopify admin store domain is missing or invalid. Set SHOPIFY_STORE_DOMAIN to the connected store's myshopify.com domain.");
   }
   return { domain, clientId, clientSecret };
 }
@@ -72,11 +70,9 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
     "SHOPIFY_ADMIN_ACCESS_TOKEN",
   );
 
-  // The merchant has supplied a server-side Admin API token for this store.
-  // Use it first; the client-credentials grant is only a fallback.
-  if (staticToken) return staticToken;
-
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+  // Prefer a fresh store-scoped token from the Dev Dashboard app credentials.
+  // This prevents a static token from a different store overriding the intended connection.
+  if (cachedToken && cachedToken.domain === domain && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
 
   if (clientId && clientSecret) {
     const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
@@ -102,12 +98,12 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
     if (!payload.access_token) throw new Error("Shopify did not return an Admin API access token.");
 
     const lifetime = Math.max(60, Number(payload.expires_in ?? 86_399));
-    cachedToken = { value: payload.access_token, expiresAt: Date.now() + lifetime * 1000 };
+    cachedToken = { value: payload.access_token, expiresAt: Date.now() + lifetime * 1000, domain };
     return cachedToken.value;
   }
 
   if (staticToken) return staticToken;
-  throw new Error("Shopify Admin credentials are missing. Configure SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET, or SHOPIFY_ADMIN_ACCESS_TOKEN.");
+  throw new Error("Shopify Admin credentials are missing. Configure SHOPIFY_STORE_DOMAIN and the matching SHOPIFY_CLIENT_ID/SHOPIFY_CLIENT_SECRET pair, or a matching SHOPIFY_ADMIN_ACCESS_TOKEN.");
 }
 
 export async function shopifyAdminGraphql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
