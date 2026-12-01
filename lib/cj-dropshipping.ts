@@ -164,12 +164,3 @@ export async function verifyCjConnection(): Promise<{ connected: true; sandbox: 
   };
 }
 
-
-export async function verifyCjConnection(): Promise<{ connected: true; sandbox: boolean | null; checkedAt: string }> {
-  const settings = await cjRequest<{ isSandbox?: boolean }>('/setting/get');
-  return {
-    connected: true,
-    sandbox: typeof settings.isSandbox === 'boolean' ? settings.isSandbox : null,
-    checkedAt: new Date().toISOString(),
-  };
-}
