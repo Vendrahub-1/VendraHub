@@ -1,12 +1,11 @@
-const SHOPIFY_DOMAIN = process.env.SHOPIFY_STORE_DOMAIN ?? 'vendrahub-store.myshopify.com';
-const API_VERSION = process.env.SHOPIFY_STOREFRONT_API_VERSION ?? '2026-10';
-const TOKEN_CANDIDATES = [
-  { token: process.env.SHOPIFY_STOREFRONT_PUBLIC_TOKEN, header: 'X-Shopify-Storefront-Access-Token' },
-  { token: process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN, header: 'Shopify-Storefront-Private-Token' },
-  { token: process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1, header: 'Shopify-Storefront-Private-Token' },
-  { token: process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN, header: 'X-Shopify-Storefront-Access-Token' },
-  { token: process.env.SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1, header: 'X-Shopify-Storefront-Access-Token' },
-].filter((candidate): candidate is { token: string; header: string } => Boolean(candidate.token));
+async function runtimeEnv(name: string): Promise<string | undefined> {
+  try {
+    const { env } = await import('cloudflare:workers');
+    return (env as unknown as Record<string, string | undefined>)[name];
+  } catch {
+    return process.env[name];
+  }
+}
 
 type CartLine = { merchandiseId: string; quantity: number };
 
@@ -20,7 +19,26 @@ const CART_CREATE = `
 `;
 
 export async function createShopifyCheckout(lines: CartLine[]) {
-  if (TOKEN_CANDIDATES.length === 0) throw new Error('Shopify Storefront API is not configured.');
+  const [apiVersion, publicToken, customerPrivateToken, privateToken, privateToken1] = await Promise.all([
+    runtimeEnv('SHOPIFY_STOREFRONT_API_VERSION'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PUBLIC_TOKEN'),
+    runtimeEnv('SHOPIFY_STOREFRONT_customer_PRIVATE_TOKEN'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1'),
+  ]);
+  // Keep checkout on the same Shopify store used by the storefront and Admin API.
+  const shopifyDomain = 'cgexzb-0z.myshopify.com';
+  const version = apiVersion || '2026-10';
+  const tokenCandidates = [
+    { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
+    { token: publicToken ?? '', header: 'X-Shopify-Storefront-Access-Token' },
+    { token: privateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
+    { token: privateToken1 ?? '', header: 'Shopify-Storefront-Private-Token' },
+    { token: privateToken ?? '', header: 'X-Shopify-Storefront-Access-Token' },
+    { token: privateToken1 ?? '', header: 'X-Shopify-Storefront-Access-Token' },
+  ].filter((candidate): candidate is { token: string; header: string } => Boolean(candidate.token));
+
+  if (tokenCandidates.length === 0) throw new Error('Shopify Storefront API is not configured.');
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
     throw new Error('A cart must contain between 1 and 50 lines.');
   }
@@ -35,8 +53,8 @@ export async function createShopifyCheckout(lines: CartLine[]) {
   });
 
   let lastAuthStatus: number | null = null;
-  for (const candidate of TOKEN_CANDIDATES) {
-    const response = await fetch(`https://${SHOPIFY_DOMAIN}/api/${API_VERSION}/graphql.json`, {
+  for (const candidate of tokenCandidates) {
+    const response = await fetch(`https://${shopifyDomain}/api/${version}/graphql.json`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -77,8 +95,8 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     return { cartId: result.cart.id, checkoutUrl: checkout.toString() };
   }
 
-  // Shopify cart permalinks provide a secure checkout fallback when Storefront API credentials are unavailable.
-  // Shopify hosts the cart and checkout; this only creates a URL and never places an order or charges the buyer.
+  // A Shopify cart permalink is a hosted checkout fallback only; it does not create
+  // a VendraHub order record or confirm payment.
   const permalinkItems = normalized.map((line) => {
     const variantId = line.merchandiseId.split('/').pop();
     if (!variantId || !/^\d+$/.test(variantId)) {
@@ -86,7 +104,7 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     }
     return `${variantId}:${line.quantity}`;
   });
-  const checkoutUrl = new URL(`/cart/${permalinkItems.join(',')}`, `https://${SHOPIFY_DOMAIN}`);
+  const checkoutUrl = new URL(`/cart/${permalinkItems.join(',')}`, `https://${shopifyDomain}`);
 
   if (checkoutUrl.protocol !== 'https:' || !checkoutUrl.hostname.endsWith('.myshopify.com')) {
     throw new Error(`Shopify rejected all configured Storefront API tokens (${lastAuthStatus ?? 'unknown'}).`);
