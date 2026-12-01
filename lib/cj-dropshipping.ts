@@ -1,16 +1,25 @@
 const CJ_API_BASE = 'https://developers.cjdropshipping.com/api2.0/v1';
-const CJ_ACCESS_TOKEN = process.env.CJ_ACCESS_TOKEN;
+
+async function runtimeEnv(name: string): Promise<string | undefined> {
+  try {
+    const { env } = await import('cloudflare:workers');
+    return (env as unknown as Record<string, string | undefined>)[name];
+  } catch {
+    return process.env[name];
+  }
+}
 
 type CjEnvelope<T> = { code?: number; result?: boolean; success?: boolean; message?: string; data?: T };
 
 async function cjRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  if (!CJ_ACCESS_TOKEN) throw new Error('CJ_ACCESS_TOKEN is not configured on the server.');
+  const accessToken = await runtimeEnv('CJ_ACCESS_TOKEN');
+  if (!accessToken) throw new Error('CJ_ACCESS_TOKEN is not configured in the Cloudflare Worker.');
   const response = await fetch(`${CJ_API_BASE}${path}`, {
     ...init,
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
-      'CJ-Access-Token': CJ_ACCESS_TOKEN,
+      'CJ-Access-Token': accessToken,
       ...init.headers,
     },
     cache: 'no-store',
