@@ -46,7 +46,7 @@ config = config.replace(
 );
 
 if (workerName === "vendrahub" && !config.includes("OPENAI_MODEL:")) {
-  const serviceBinding = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"\s*\}\),?/;
+  const serviceBinding = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub",\s*environment:\s*"production"\s*\}\),?/;
   if (!serviceBinding.test(config)) {
     throw new Error("Unexpected vinext config: unable to add the admin AI model binding.");
   }
