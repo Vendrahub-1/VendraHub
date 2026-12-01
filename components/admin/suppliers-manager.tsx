@@ -19,6 +19,17 @@ type SupplierRecord = {
   last_checked_at?: string | null;
 };
 
+type ShopifyStoreState = {
+  checked: boolean;
+  loading: boolean;
+  verified: boolean;
+  actualDomain: string;
+  error: string;
+};
+
+const TARGET_STORE_DOMAIN = 'cgexzb-0z.myshopify.com';
+const SHOPIFY_ADMIN = 'https://admin.shopify.com/store/cgexzb-0z';
+
 const initial: ConnectionState = {
   checked: false,
   loading: false,
@@ -72,8 +83,6 @@ const providers: Array<{
   },
 ];
 
-const SHOPIFY_ADMIN = 'https://admin.shopify.com/store/cgexzb-0z';
-
 export default function SuppliersManager() {
   const [states, setStates] = useState<Record<SupplierId, ConnectionState>>({
     cj: initial,
@@ -81,8 +90,59 @@ export default function SuppliersManager() {
     syncee: initial,
     dsers: initial,
   });
+  const [shopState, setShopState] = useState<ShopifyStoreState>({
+    checked: false,
+    loading: true,
+    verified: false,
+    actualDomain: '',
+    error: '',
+  });
 
-  const check = useCallback(async (id: SupplierId) => {
+  const verifyShopifyTarget = useCallback(async () => {
+    setShopState(current => ({ ...current, loading: true, error: '' }));
+    try {
+      const response = await fetch('/api/admin/shopify/connection', { cache: 'no-store' });
+      const payload = await response.json() as {
+        connected?: boolean;
+        storeDomain?: string;
+        storeName?: string;
+        error?: string;
+      };
+      if (!response.ok || payload.connected !== true) {
+        throw new Error(payload.error || 'Shopify Admin API did not confirm a connection.');
+      }
+      if (payload.storeDomain?.toLowerCase() !== TARGET_STORE_DOMAIN) {
+        const actualDomain = payload.storeDomain || 'unknown store';
+        setShopState({
+          checked: true,
+          loading: false,
+          verified: false,
+          actualDomain,
+          error: `Connected store mismatch: expected ${TARGET_STORE_DOMAIN}, received ${actualDomain}.`,
+        });
+        return false;
+      }
+      setShopState({
+        checked: true,
+        loading: false,
+        verified: true,
+        actualDomain: payload.storeDomain,
+        error: '',
+      });
+      return true;
+    } catch (error) {
+      setShopState({
+        checked: true,
+        loading: false,
+        verified: false,
+        actualDomain: '',
+        error: error instanceof Error ? error.message : 'Shopify store verification failed.',
+      });
+      return false;
+    }
+  }, []);
+
+  const check = useCallback(async (id: SupplierId, targetAlreadyVerified = false) => {
     const provider = providers.find(item => item.id === id)!;
     setStates(current => ({
       ...current,
@@ -90,25 +150,30 @@ export default function SuppliersManager() {
     }));
 
     try {
+      if (!targetAlreadyVerified && !(await verifyShopifyTarget())) {
+        throw new Error(`Supplier checks are paused until ${TARGET_STORE_DOMAIN} is verified.`);
+      }
+
       if (provider.verification === 'live_api' && provider.endpoint) {
         const response = await fetch(provider.endpoint, { method: 'POST', cache: 'no-store' });
         const payload = await response.json() as {
           connected?: boolean;
+          saved?: boolean;
           sandbox?: boolean | null;
           store?: { id?: number; name?: string; type?: string | null };
           error?: string;
         };
-        if (!response.ok || payload.connected !== true) {
-          throw new Error(payload.error || 'The supplier did not confirm a live API connection.');
+        if (!response.ok || payload.connected !== true || payload.saved !== true) {
+          throw new Error(payload.error || 'The supplier did not confirm and save a live API connection.');
         }
 
         const detail = id === 'cj'
           ? (payload.sandbox === true
-            ? 'CJ API authenticated · sandbox account'
+            ? 'CJ API authenticated · sandbox account · status saved'
             : payload.sandbox === false
-              ? 'CJ API authenticated · live account'
-              : 'CJ API authenticated')
-          : `Printful API authenticated · ${payload.store?.name || 'store verified'}`;
+              ? 'CJ API authenticated · live account · status saved'
+              : 'CJ API authenticated · status saved')
+          : `Printful API authenticated · ${payload.store?.name || 'store verified'} · status saved`;
 
         setStates(current => ({
           ...current,
@@ -120,7 +185,7 @@ export default function SuppliersManager() {
       const response = await fetch('/api/admin/dashboard', { cache: 'no-store' });
       const payload = await response.json() as { suppliers?: SupplierRecord[]; error?: string };
       if (!response.ok || !Array.isArray(payload.suppliers)) {
-        throw new Error(payload.error || 'Could not read the saved Shopify app authorisation status.');
+        throw new Error(payload.error || 'Could not read the saved Shopify app connection status.');
       }
 
       const record = payload.suppliers.find(item => item.supplier_code === id);
@@ -150,14 +215,16 @@ export default function SuppliersManager() {
         },
       }));
     }
-  }, []);
+  }, [verifyShopifyTarget]);
 
-  const checkAll = useCallback(() => {
-    providers.forEach(provider => void check(provider.id));
-  }, [check]);
+  const checkAll = useCallback(async () => {
+    const targetVerified = await verifyShopifyTarget();
+    if (!targetVerified) return;
+    await Promise.all(providers.map(provider => check(provider.id, true)));
+  }, [check, verifyShopifyTarget]);
 
   useEffect(() => {
-    checkAll();
+    void checkAll();
   }, [checkAll]);
 
   const connectedCount = providers.filter(provider => states[provider.id].connected).length;
@@ -167,14 +234,35 @@ export default function SuppliersManager() {
       <div className="card-heading">
         <div>
           <h3>Supplier integrations</h3>
-          <p>Manage supplier apps for the VendraHub Shopify store. Connection badges are based on live API checks or saved Shopify authorisation records; opening an app does not mark it connected.</p>
+          <p>Open supplier apps, review products and check connections for the VendraHub Shopify store.</p>
         </div>
         <span className="state">{connectedCount} of {providers.length} connected records</span>
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
-        <a className="admin-products-secondary" href={`${SHOPIFY_ADMIN}/apps`} target="_blank" rel="noopener noreferrer">Manage installed Shopify apps</a>
+      <div className="admin-empty" role="status" style={{ marginBottom: '1rem' }}>
+        <strong>
+          Shopify store: {shopState.loading
+            ? 'Verifying…'
+            : shopState.verified
+              ? 'Verified'
+              : shopState.checked
+                ? 'Not verified'
+                : 'Not checked'}
+        </strong>
+        <p>Expected: <code>{TARGET_STORE_DOMAIN}</code></p>
+        {shopState.actualDomain && <p>Connected API store: <code>{shopState.actualDomain}</code></p>}
+        {shopState.error && <p role="alert">{shopState.error}</p>}
       </div>
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
+        <a className="admin-products-secondary" href={`${SHOPIFY_ADMIN}/apps`} target="_blank" rel="noopener noreferrer">
+          Manage installed Shopify apps
+        </a>
+        <button className="admin-products-secondary" type="button" onClick={() => void checkAll()} disabled={shopState.loading}>
+          Run all checks
+        </button>
+      </div>
+
       <div className="admin-metrics">
         {providers.map(provider => {
           const state = states[provider.id];
@@ -211,7 +299,7 @@ export default function SuppliersManager() {
                   Open app
                 </a>
                 <a
-                  className="admin-products-primary"
+                  className="admin-products-secondary"
                   href={provider.appStoreUrl}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -221,10 +309,14 @@ export default function SuppliersManager() {
                 <button
                   className="admin-products-primary"
                   type="button"
-                  disabled={state.loading}
+                  disabled={state.loading || shopState.loading || !shopState.verified}
                   onClick={() => void check(provider.id)}
                 >
-                  {state.loading ? 'Checking…' : provider.verification === 'live_api' ? 'Test connection' : 'Refresh status'}
+                  {state.loading
+                    ? 'Checking…'
+                    : provider.verification === 'live_api'
+                      ? 'Test connection'
+                      : 'Refresh status'}
                 </button>
               </div>
             </article>
@@ -234,10 +326,10 @@ export default function SuppliersManager() {
 
       <div className="admin-empty" style={{ marginTop: '1rem' }}>
         <strong>Product import safety</strong>
-        <p>Supplier products must first be reviewed for product quality, variants, stock, price and shipping to Nigeria. This screen does not import, publish, purchase or fulfil products automatically.</p>
+        <p>Review product quality, variants, stock, price and shipping to Nigeria before importing or publishing. This screen does not import, publish, purchase or fulfil products automatically.</p>
       </div>
       <p className="admin-products-footnote">
-        Target Shopify store: <code>cgexzb-0z.myshopify.com</code>. Supplier credentials remain server-side in Cloudflare. Syncee and DSers require their official Shopify app authorisation; a link or app installation alone is not proof of a completed connection.
+        Supplier credentials remain server-side in Cloudflare. Syncee and DSers require their official Shopify app authorisation; a link or app installation alone is not proof of a completed connection.
       </p>
     </section>
   );
