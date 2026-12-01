@@ -28,7 +28,7 @@ config = ensureOnce(
 if (!config.includes("WORKER_SELF_REFERENCE:")) {
   config = config.replace(
     /IMAGES:\s*bindings\.images\(\),?/,
-    (match) => `${match}\n      WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub", environment: "production" } as never),`,
+    (match) => `${match}\n      WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub" }),`,
   );
   if (!config.includes("WORKER_SELF_REFERENCE:")) {
     throw new Error("Unexpected vinext config: unable to add the VendraHub service binding.");
@@ -37,17 +37,17 @@ if (!config.includes("WORKER_SELF_REFERENCE:")) {
 
 // Match the existing production service binding environment so Wrangler does not
 // interpret this as a destructive remote-configuration change.
-const serviceBindingWithOptionalEnvironment = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"(?:,\s*environment:\s*"production")?\s*\}\s*(?:as\s+never)?\)/;
+const serviceBindingWithOptionalEnvironment = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"\s*\}\)/;
 if (!serviceBindingWithOptionalEnvironment.test(config)) {
   throw new Error("Unexpected vinext config: unable to verify the admin production service binding.");
 }
 config = config.replace(
   serviceBindingWithOptionalEnvironment,
-  'WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub", environment: "production" } as never)',
+  'WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub" })',
 );
 
 if (workerName === "vendrahub" && !config.includes("OPENAI_MODEL:")) {
-  const serviceBinding = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub",\s*environment:\s*"production"\s*\}\s*as\s+never\),?/;
+  const serviceBinding = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"\s*\}\),?/;
   if (!serviceBinding.test(config)) {
     throw new Error("Unexpected vinext config: unable to add the admin AI model binding.");
   }
