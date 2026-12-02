@@ -2,8 +2,7 @@ alter table public.order_items
   add column if not exists shopify_line_item_gid text;
 
 create unique index if not exists order_items_shopify_line_item_gid_key
-  on public.order_items (shopify_line_item_gid)
-  where shopify_line_item_gid is not null;
+  on public.order_items (shopify_line_item_gid);
 
 drop policy if exists orders_admin_insert on public.orders;
 create policy orders_admin_insert
