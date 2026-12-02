@@ -11,24 +11,55 @@ type Order = {
   items: Array<{ title: string; quantity: number; variant: { title: string } | null }>;
   fulfillments: Array<{ createdAt: string; status: string | null; tracking: Array<{ company: string | null; number: string | null; url: string | null }> }>;
 };
+type PageInfo = { hasNextPage: boolean; endCursor: string | null };
 
 const statuses = ['All orders', 'Unfulfilled', 'In progress', 'Fulfilled', 'Cancelled'];
 const pretty = (value: string) => value.toLowerCase().split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
 export default function CustomerOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [pageInfo, setPageInfo] = useState<PageInfo>({ hasNextPage: false, endCursor: null });
   const [filter, setFilter] = useState('All orders');
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
+  const [loadMoreError, setLoadMoreError] = useState('');
 
   useEffect(() => {
     let active = true;
     fetch('/api/customer/orders', { cache: 'no-store' })
-      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not load orders.'); if (active) setOrders(data.orders ?? []); })
+      .then(async response => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Could not load orders.');
+        if (active) {
+          setOrders(data.orders ?? []);
+          setPageInfo(data.pageInfo ?? { hasNextPage: false, endCursor: null });
+        }
+      })
       .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'Could not load order history.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  async function loadMore() {
+    if (!pageInfo.hasNextPage || !pageInfo.endCursor || loadingMore) return;
+    setLoadingMore(true);
+    setLoadMoreError('');
+    try {
+      const response = await fetch('/api/customer/orders?after=' + encodeURIComponent(pageInfo.endCursor), { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load more orders.');
+      setOrders(current => {
+        const known = new Set(current.map(order => order.id));
+        return [...current, ...(data.orders ?? []).filter((order: Order) => !known.has(order.id))];
+      });
+      setPageInfo(data.pageInfo ?? { hasNextPage: false, endCursor: null });
+    } catch (reason) {
+      setLoadMoreError(reason instanceof Error ? reason.message : 'Could not load more orders.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const visible = orders.filter(order => {
     if (filter === 'All orders') return true;
@@ -59,6 +90,8 @@ export default function CustomerOrdersPage() {
           {!order.fulfillments.length && <p className="vh-order-tracking">Tracking will appear here once the order is fulfilled and the carrier details are supplied.</p>}
         </article>
       ))}</section>}
+      {loadMoreError && <p className="vh-store-message" role="alert">{loadMoreError}</p>}
+      {!loading && !error && pageInfo.hasNextPage && <div className="vh-order-load-more"><button type="button" className="vh-button vh-button-outline" onClick={loadMore} disabled={loadingMore}>{loadingMore ? 'Loading more orders…' : 'Load more orders'}</button></div>}
       <CustomerBottomNav active="Orders" />
     </main>
   );
