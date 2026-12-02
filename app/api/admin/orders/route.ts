@@ -7,6 +7,15 @@ export const runtime = 'nodejs';
 
 type ScopeResult = { currentAppInstallation: { accessScopes: Array<{ handle: string }> } };
 type Money = { amount: string; currencyCode: string };
+type LineItem = {
+  id: string;
+  title: string;
+  quantity: number;
+  sku: string | null;
+  variant: { id: string; product: { id: string } } | null;
+  originalUnitPriceSet: { shopMoney: Money };
+};
+type LineItemsPage = { nodes: LineItem[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } };
 type OrdersResult = {
   orders: {
     nodes: Array<{
@@ -16,17 +25,13 @@ type OrdersResult = {
       displayFinancialStatus: string;
       displayFulfillmentStatus: string;
       totalPriceSet: { shopMoney: Money };
-      lineItems: { nodes: Array<{
-        id: string;
-        title: string;
-        quantity: number;
-        sku: string | null;
-        variant: { id: string; product: { id: string } } | null;
-        originalUnitPriceSet: { shopMoney: Money };
-      }> };
+      lineItems: LineItemsPage;
     }>;
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
   };
+};
+type AdditionalLineItemsResult = {
+  node: { lineItems: LineItemsPage } | null;
 };
 
 const SCOPES_QUERY = 'query VendraHubOrderScopes { currentAppInstallation { accessScopes { handle } } }';
@@ -36,17 +41,49 @@ const ORDERS_QUERY = `
       nodes {
         id name createdAt displayFinancialStatus displayFulfillmentStatus
         totalPriceSet { shopMoney { amount currencyCode } }
-        lineItems(first: 100) {
+        lineItems(first: 250) {
           nodes {
             id title quantity sku
             variant { id product { id } }
             originalUnitPriceSet { shopMoney { amount currencyCode } }
           }
+          pageInfo { hasNextPage endCursor }
         }
       }
       pageInfo { hasNextPage endCursor }
     }
   }`;
+const ADDITIONAL_LINE_ITEMS_QUERY = `
+  query VendraHubAdditionalOrderLineItems($orderId: ID!, $after: String) {
+    node(id: $orderId) {
+      ... on Order {
+        lineItems(first: 250, after: $after) {
+          nodes {
+            id title quantity sku
+            variant { id product { id } }
+            originalUnitPriceSet { shopMoney { amount currencyCode } }
+          }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }
+  }`;
+
+async function fetchAllLineItems(orderId: string, firstPage: LineItemsPage): Promise<LineItem[]> {
+  const items = [...firstPage.nodes];
+  let pageInfo = firstPage.pageInfo;
+  while (pageInfo.hasNextPage) {
+    if (!pageInfo.endCursor) throw new Error('Shopify returned an incomplete order line-item cursor.');
+    const page = await shopifyAdminGraphql<AdditionalLineItemsResult>(ADDITIONAL_LINE_ITEMS_QUERY, {
+      orderId,
+      after: pageInfo.endCursor,
+    });
+    if (!page.node) throw new Error('Shopify did not return the order while paginating its line items.');
+    items.push(...page.node.lineItems.nodes);
+    pageInfo = page.node.lineItems.pageInfo;
+  }
+  return items;
+}
 
 export async function GET(request: NextRequest) {
   const auth = await requireOwner();
@@ -91,10 +128,15 @@ export async function GET(request: NextRequest) {
     }
 
     const localIdByShopifyId = new Map((orderWrite.data ?? []).map(row => [row.shopify_order_gid, row.id]));
+    const allLineItemsByOrder = new Map<string, LineItem[]>();
+    for (const order of shopifyOrders) {
+      allLineItemsByOrder.set(order.id, await fetchAllLineItems(order.id, order.lineItems));
+    }
+
     const itemRows = shopifyOrders.flatMap(order => {
       const localOrderId = localIdByShopifyId.get(order.id);
       if (!localOrderId) return [];
-      return order.lineItems.nodes.map(item => {
+      return (allLineItemsByOrder.get(order.id) ?? []).map(item => {
         const unitPrice = Number(item.originalUnitPriceSet.shopMoney.amount);
         return {
           shopify_line_item_gid: item.id,
@@ -135,7 +177,7 @@ export async function GET(request: NextRequest) {
     if (/credentials are not configured|domain is missing or invalid/i.test(detail)) {
       return json({ error: 'Shopify Admin API credentials are missing from this Cloudflare environment. Configure the Shopify store domain and server-side Admin API credentials.' }, 503);
     }
-    if (/HTTP 401|token exchange failed \(401\)|invalid_client|unauthorized_client/i.test(detail)) {
+    if (/HTTP 401|token exchange failed \\(401\\)|invalid_client|unauthorized_client/i.test(detail)) {
       return json({ error: 'Shopify rejected the Admin API credentials. Verify the token belongs to the configured store and update it in Cloudflare.' }, 503);
     }
     if (/access denied|not authorized|permission|scope/i.test(detail)) {
