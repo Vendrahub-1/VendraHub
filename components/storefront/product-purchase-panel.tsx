@@ -59,8 +59,6 @@ export default function ProductPurchasePanel({ product, checkoutEnabled = false 
       option.name === group.name && option.value === selectedOptions[group.name]
     ))
   ) ?? null, [variants, optionGroups, selectedOptions]);
-
-  const selectedId = selected?.id ?? '';
   const available = Boolean(selected?.availableForSale);
   const price = selected?.price ?? product.price;
   const currency = selected?.currencyCode ?? product.currencyCode;
