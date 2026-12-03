@@ -37,6 +37,7 @@ export default function OrdersManager() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [syncWarning, setSyncWarning] = useState('');
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [reason, setReason] = useState('');
   const [amount, setAmount] = useState('');
@@ -46,12 +47,17 @@ export default function OrdersManager() {
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setSyncWarning('');
     try {
       const response = await fetch('/api/admin/orders', { cache: 'no-store' });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load orders.');
       const items = (data.orders ?? []) as Order[];
+      if (!data.sync || data.sync.status !== 'complete') {
+        setSyncWarning(data.sync
+          ? 'Shopify orders loaded, but synchronisation is ' + String(data.sync.status ?? 'unknown') + '. ' + String(data.sync.reason ?? 'Check the server sync logs before relying on Supabase order data.')
+          : 'Shopify orders loaded, but the API did not return a synchronisation status. Verify Supabase order data before relying on it.');
+      }
       setOrders(items);
       setPageInfo(data.pageInfo ?? { hasNextPage: false, endCursor: null });
       setSelectedId(current => items.some(item => item.id === current) ? current : (items[0]?.id ?? ''));
@@ -66,6 +72,12 @@ export default function OrdersManager() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load more orders.');
       const items = (data.orders ?? []) as Order[];
+      if (!data.sync || data.sync.status !== 'complete') {
+        const warning = data.sync
+          ? 'Additional Shopify orders loaded, but synchronisation is ' + String(data.sync.status ?? 'unknown') + '. ' + String(data.sync.reason ?? 'Check the server sync logs before relying on Supabase order data.')
+          : 'Additional Shopify orders loaded, but the API did not return a synchronisation status.';
+        setSyncWarning(current => current ? current + ' ' + warning : warning);
+      }
       setOrders(current => [...current, ...items.filter(item => !current.some(existing => existing.id === item.id))]);
       setPageInfo(data.pageInfo ?? { hasNextPage: false, endCursor: null });
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not load more orders.'); }
@@ -133,6 +145,7 @@ export default function OrdersManager() {
       <button type="button" className="admin-products-secondary" onClick={() => void load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh orders'}</button>
     </div>
     {notice && <p className="admin-products-notice" role="status">{notice}</p>}
+    {syncWarning && <p className="admin-products-error" role="alert">Order synchronisation warning: {syncWarning}</p>}
     {error && <p className="admin-products-error" role="alert">{error}</p>}
     <div className="admin-orders-layout">
       <section className="admin-card admin-orders-list">
