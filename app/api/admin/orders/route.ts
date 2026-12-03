@@ -65,7 +65,7 @@ async function fetchAllLineItems(orderId: string): Promise<LineItem[]> {
   let after: string | null = null;
   let hasNextPage = true;
   while (hasNextPage) {
-    const page = await shopifyAdminGraphql<AdditionalLineItemsResult>(ADDITIONAL_LINE_ITEMS_QUERY, { orderId, after });
+    const page: AdditionalLineItemsResult = await shopifyAdminGraphql<AdditionalLineItemsResult>(ADDITIONAL_LINE_ITEMS_QUERY, { orderId, after });
     if (!page.node) throw new Error('Shopify did not return the order while retrieving its line items.');
     items.push(...page.node.lineItems.nodes);
     hasNextPage = page.node.lineItems.pageInfo.hasNextPage;
