@@ -172,7 +172,7 @@ export async function GET(request: NextRequest) {
       return json({ error: 'Shopify rejected the Admin API credentials. Verify the token belongs to the configured store and update it in Cloudflare.' }, 503);
     }
     if (/access denied|not authorized|permission|scope/i.test(detail)) {
-      return json({ error: 'Shopify denied order access. Confirm read_orders is granted to the app and reauthorize it.' }, 502);
+      return json({ error: 'Shopify denied access to order or product data. Confirm read_orders and read_products are granted to the same app installation and reauthorize it.' }, 502);
     }
     return json({ error: 'Shopify Admin API request failed: ' + detail.slice(0, 220) }, 502);
   }
