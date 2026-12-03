@@ -25,7 +25,6 @@ type OrdersResult = {
       displayFinancialStatus: string;
       displayFulfillmentStatus: string;
       totalPriceSet: { shopMoney: Money };
-      lineItems: LineItemsPage;
     }>;
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
   };
@@ -41,14 +40,6 @@ const ORDERS_QUERY = `
       nodes {
         id name createdAt displayFinancialStatus displayFulfillmentStatus
         totalPriceSet { shopMoney { amount currencyCode } }
-        lineItems(first: 250) {
-          nodes {
-            id title quantity sku
-            variant { id product { id } }
-            originalUnitPriceSet { shopMoney { amount currencyCode } }
-          }
-          pageInfo { hasNextPage endCursor }
-        }
       }
       pageInfo { hasNextPage endCursor }
     }
@@ -57,7 +48,7 @@ const ADDITIONAL_LINE_ITEMS_QUERY = `
   query VendraHubAdditionalOrderLineItems($orderId: ID!, $after: String) {
     node(id: $orderId) {
       ... on Order {
-        lineItems(first: 250, after: $after) {
+        lineItems(first: 50, after: $after) {
           nodes {
             id title quantity sku
             variant { id product { id } }
@@ -69,18 +60,17 @@ const ADDITIONAL_LINE_ITEMS_QUERY = `
     }
   }`;
 
-async function fetchAllLineItems(orderId: string, firstPage: LineItemsPage): Promise<LineItem[]> {
-  const items = [...firstPage.nodes];
-  let pageInfo = firstPage.pageInfo;
-  while (pageInfo.hasNextPage) {
-    if (!pageInfo.endCursor) throw new Error('Shopify returned an incomplete order line-item cursor.');
-    const page = await shopifyAdminGraphql<AdditionalLineItemsResult>(ADDITIONAL_LINE_ITEMS_QUERY, {
-      orderId,
-      after: pageInfo.endCursor,
-    });
-    if (!page.node) throw new Error('Shopify did not return the order while paginating its line items.');
+async function fetchAllLineItems(orderId: string): Promise<LineItem[]> {
+  const items: LineItem[] = [];
+  let after: string | null = null;
+  let hasNextPage = true;
+  while (hasNextPage) {
+    const page = await shopifyAdminGraphql<AdditionalLineItemsResult>(ADDITIONAL_LINE_ITEMS_QUERY, { orderId, after });
+    if (!page.node) throw new Error('Shopify did not return the order while retrieving its line items.');
     items.push(...page.node.lineItems.nodes);
-    pageInfo = page.node.lineItems.pageInfo;
+    hasNextPage = page.node.lineItems.pageInfo.hasNextPage;
+    after = page.node.lineItems.pageInfo.endCursor;
+    if (hasNextPage && !after) throw new Error('Shopify returned an incomplete order line-item cursor.');
   }
   return items;
 }
@@ -95,8 +85,9 @@ export async function GET(request: NextRequest) {
   try {
     const scopeData = await shopifyAdminGraphql<ScopeResult>(SCOPES_QUERY);
     const scopes = new Set(scopeData.currentAppInstallation.accessScopes.map(scope => scope.handle));
-    if (!scopes.has('read_orders')) {
-      return json({ error: 'Shopify Admin API is missing read_orders. Grant read_orders to the VendraHub app, reauthorize it, and update the Cloudflare credentials.' }, 503);
+    const missingScopes = ['read_orders', 'read_products'].filter(scope => !scopes.has(scope));
+    if (missingScopes.length) {
+      return json({ error: 'Shopify Admin API is missing required permission(s): ' + missingScopes.join(', ') + '. Grant these scopes to the VendraHub app, reauthorize it, and update the Cloudflare credentials.' }, 503);
     }
 
     const data = await shopifyAdminGraphql<OrdersResult>(ORDERS_QUERY, { after: after || null });
@@ -130,7 +121,7 @@ export async function GET(request: NextRequest) {
     const localIdByShopifyId = new Map((orderWrite.data ?? []).map(row => [row.shopify_order_gid, row.id]));
     const allLineItemsByOrder = new Map<string, LineItem[]>();
     for (const order of shopifyOrders) {
-      allLineItemsByOrder.set(order.id, await fetchAllLineItems(order.id, order.lineItems));
+      allLineItemsByOrder.set(order.id, await fetchAllLineItems(order.id));
     }
 
     const itemRows = shopifyOrders.flatMap(order => {
