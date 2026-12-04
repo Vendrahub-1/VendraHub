@@ -142,7 +142,7 @@ Deno.serve(async (req: Request) => {
 
   if (req.method === "GET" && action === "shop") {
     const result = await shopifyGraphQL(`query VendraHubShop { shop { name myshopifyDomain currencyCode timezoneAbbreviation } }`);
-    return result.ok ? json({ ok: true, action, shop: result.data.shop }) : json({ ok: false, ...result }, result.status);
+    return result.ok ? json({ ok: true, action, shop: result.data.shop }) : json(result, result.status);
   }
 
   if (req.method === "GET" && action === "products") {
@@ -157,7 +157,7 @@ Deno.serve(async (req: Request) => {
       }`,
       { first, after },
     );
-    return result.ok ? json({ ok: true, action, products: result.data.products }) : json({ ok: false, ...result }, result.status);
+    return result.ok ? json({ ok: true, action, products: result.data.products }) : json(result, result.status);
   }
 
   if (req.method === "GET" && action === "orders") {
@@ -177,7 +177,7 @@ Deno.serve(async (req: Request) => {
       }`,
       { first, after },
     );
-    return result.ok ? json({ ok: true, action, orders: result.data.orders }) : json({ ok: false, ...result }, result.status);
+    return result.ok ? json({ ok: true, action, orders: result.data.orders }) : json(result, result.status);
   }
 
   if (req.method !== "POST") return json({ ok: false, error: "unsupported_action" }, 400);
@@ -206,7 +206,7 @@ Deno.serve(async (req: Request) => {
       }`,
       { product },
     );
-    if (!result.ok) return json({ ok: false, ...result }, result.status);
+    if (!result.ok) return json(result, result.status);
     const payload = result.data.productCreate;
     if (payload?.userErrors?.length) return json({ ok: false, error: "shopify_user_errors", details: payload.userErrors }, 422);
     return json({ ok: true, action, product: payload?.product ?? null });
@@ -227,7 +227,7 @@ Deno.serve(async (req: Request) => {
       }`,
       { product },
     );
-    if (!result.ok) return json({ ok: false, ...result }, result.status);
+    if (!result.ok) return json(result, result.status);
     const payload = result.data.productUpdate;
     if (payload?.userErrors?.length) return json({ ok: false, error: "shopify_user_errors", details: payload.userErrors }, 422);
     return json({ ok: true, action, product: payload?.product ?? null });
@@ -258,7 +258,7 @@ Deno.serve(async (req: Request) => {
       }`,
       { productId, variants: clean },
     );
-    if (!result.ok) return json({ ok: false, ...result }, result.status);
+    if (!result.ok) return json(result, result.status);
     const payload = result.data.productVariantsBulkUpdate;
     if (payload?.userErrors?.length) return json({ ok: false, error: "shopify_user_errors", details: payload.userErrors }, 422);
     return json({ ok: true, action, variants: payload?.productVariants ?? [] });
