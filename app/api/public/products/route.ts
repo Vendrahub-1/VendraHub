@@ -116,10 +116,9 @@ export async function GET(request: NextRequest) {
   const search = (url.searchParams.get("q") ?? "").slice(0, 100).replace(/[^\p{L}\p{N}\s-]/gu, " ").trim();
 
   try {
-    const products = handle
-      ? (await getShopifyProductByHandle(handle)) ? [await getShopifyProductByHandle(handle)] : []
-      : await searchShopifyProducts(search, limit);
-    return json({ products: products.filter(Boolean) });
+    const product = handle ? await getShopifyProductByHandle(handle) : null;
+    const products = handle ? (product ? [product] : []) : await searchShopifyProducts(search, limit);
+    return json({ products });
   } catch (error) {
     console.error("Public Shopify catalog request failed:", error instanceof Error ? error.message : String(error));
     return json({ error: "Could not load products from Shopify." }, 502);
