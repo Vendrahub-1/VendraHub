@@ -26,8 +26,12 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1'),
   ]);
-  // Keep checkout on the same Shopify store used by the storefront and Admin API.
-  const shopifyDomain = 'cgexzb-0z.myshopify.com';
+  // Resolve checkout against the same configured Shopify store used by the storefront and Admin API.
+  const configuredDomain = (await runtimeEnv('SHOPIFY_STORE_DOMAIN'))?.trim();
+  const shopifyDomain = (configuredDomain ?? '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopifyDomain)) {
+    throw new Error('SHOPIFY_STORE_DOMAIN must be set to the connected Shopify store domain.');
+  }
   const version = apiVersion || '2026-10';
   const tokenCandidates = [
     { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
