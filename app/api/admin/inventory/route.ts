@@ -13,12 +13,12 @@ type InventoryRow = { productId: string; productTitle: string; variantId: string
 
 const SCOPE_QUERY = 'query VendraHubInventoryScopes { currentAppInstallation { accessScopes { handle } } }';
 const QUERY = `query VendraHubInventory($after:String) {
-  productVariants(first:25,after:$after,sortKey:ID,reverse:true) {
+  productVariants(first:100,after:$after,sortKey:ID,reverse:true) {
     nodes {
       id title sku inventoryQuantity product { id title }
       inventoryItem {
         tracked
-        inventoryLevels(first:20) {
+        inventoryLevels(first:100) {
           nodes { location { id name } quantities(names:["available"]) { name quantity } }
         }
       }

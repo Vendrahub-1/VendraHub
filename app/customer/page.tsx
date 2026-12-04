@@ -22,7 +22,7 @@ export default async function CustomerPage({ searchParams }: CustomerPageProps) 
   const params = await searchParams;
   const query = typeof params.q === 'string' ? params.q.trim().slice(0, 100) : '';
   let productsUnavailable = false;
-  const products = await searchShopifyProducts(query, 20).catch((error: unknown) => {
+  const products = await searchShopifyProducts(query, 100).catch((error: unknown) => {
     if (!(error instanceof ShopifyConfigurationError)) {
       productsUnavailable = true;
       console.error('Could not render Shopify products:', error instanceof Error ? error.message : String(error));

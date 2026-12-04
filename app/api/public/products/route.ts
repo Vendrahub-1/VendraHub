@@ -15,7 +15,7 @@ const PUBLIC_PRODUCTS_QUERY = `
    nodes { id title handle description publishedAt
     featuredMedia { ... on MediaImage { preview { image { url altText } } } }
     priceRangeV2 { minVariantPrice { amount currencyCode } }
-    variants(first: 20) { nodes { id title availableForSale price selectedOptions { name value } } }
+    variants(first: 100) { nodes { id title availableForSale price selectedOptions { name value } } }
    }
   }
  }`;
@@ -128,7 +128,7 @@ export async function GET(request: NextRequest) {
  }
  const requestedLimit = Number(url.searchParams.get("limit") ?? 20);
  const handle = (url.searchParams.get("handle") ?? "").trim().toLowerCase();
- const limit = handle ? 1 : Math.min(Math.max(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 20, 1), 20);
+ const limit = handle ? 1 : Math.min(Math.max(Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : 20, 1), 100);
  const search = (url.searchParams.get("q") ?? "").slice(0, 100).replace(/[^\p{L}\p{N}\s-]/gu, " ").trim();
  const safeHandle = /^[a-z0-9][a-z0-9-]*$/.test(handle) ? handle : "";
  const query = ["status:active", safeHandle ? `handle:${safeHandle}` : search ? `title:*${search}*` : null].filter(Boolean).join(" ");
