@@ -71,7 +71,7 @@ const PRODUCTS_QUERY = `
         id title handle description availableForSale
         featuredImage { url altText }
         priceRange { minVariantPrice { amount currencyCode } }
-        variants(first: 20) {
+        variants(first: 100) {
           nodes { id title availableForSale price { amount currencyCode } selectedOptions { name value } }
         }
       }
@@ -89,7 +89,7 @@ export class ShopifyConfigurationError extends Error {
 
 export async function searchShopifyProducts(search = '', limit = 20): Promise<StorefrontProduct[]> {
   const config = await getStorefrontConfig();
-  const boundedLimit = Math.min(Math.max(Math.floor(limit), 1), 20);
+  const boundedLimit = Math.min(Math.max(Math.floor(limit), 1), 100);
   const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
   let lastAuthStatus: number | null = null;
 
