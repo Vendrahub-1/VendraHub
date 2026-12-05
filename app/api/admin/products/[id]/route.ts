@@ -46,7 +46,7 @@ const ADD_MEDIA = `
    userErrors { field message }
   }
  }`;
-const PUBLISH_QUERY = `query VendraHubPublications { publications(first: 20) { nodes { id name } } }`;
+const PUBLISH_QUERY = `query VendraHubPublications { publications(first: 20) { nodes { id catalog { title } } } }`;
 const ACTIVATE_MUTATION = `
  mutation VendraHubActivateProduct($product: ProductUpdateInput!) {
   productUpdate(product: $product) { product { id status } userErrors { field message } }
@@ -203,8 +203,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
  }
  if (action !== 'publish' && action !== 'unpublish') return json({ error: 'Unsupported product action.' }, 400);
  try {
-  const publications = await shopifyAdminGraphql<{ publications: { nodes: Array<{ id: string; name: string }> } }>(PUBLISH_QUERY);
-  const publication = publications.publications.nodes.find(item => /online store/i.test(item.name)) ?? publications.publications.nodes.find(item => /online/i.test(item.name));
+  const publications = await shopifyAdminGraphql<{ publications: { nodes: Array<{ id: string; catalog: { title: string } | null }> } }>(PUBLISH_QUERY);
+  const publication = publications.publications.nodes.find(item => /online store/i.test(item.catalog?.title ?? '')) ?? publications.publications.nodes.find(item => /online/i.test(item.catalog?.title ?? ''));
   if (!publication) return json({ error: 'The Shopify Online Store sales channel publication was not found. Connect the Online Store channel first.' }, 409);
   let previousStatus: string | null = null;
   if (action === 'publish') {
@@ -225,7 +225,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
    }
    return json({ error: errors.map(item => item.message).join(' ') }, 422);
   }
-  await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: action === 'publish' ? 'product.published' : 'product.unpublished', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { publication: publication.name } });
+  await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: action === 'publish' ? 'product.published' : 'product.unpublished', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { publication: publication.catalog?.title ?? 'Online Store' } });
   return json({ success: true, message: action === 'publish' ? 'Product published to the Online Store channel.' : 'Product unpublished from the Online Store channel.' });
  } catch (error) {
   console.error('Shopify product publication failed:', error instanceof Error ? error.message : String(error));
