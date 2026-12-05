@@ -84,7 +84,7 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     }
     if (!stockResponse.ok) throw new Error(`Shopify stock validation is unavailable (${stockResponse.status}).`);
     const stockPayload = await stockResponse.json() as {
-      data?: { nodes?: Array<{ id: string; availableForSale: boolean; quantityAvailable: number | null } | null> };
+      data?: { nodes?: Array<{ id: string; availableForSale: boolean; currentlyNotInStock: boolean; quantityAvailable: number | null } | null> };
       errors?: Array<{ message?: string }>;
     };
     if (stockPayload.errors?.length) {
@@ -98,7 +98,7 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     if (!Array.isArray(stockNodes)) throw new Error('Shopify returned no stock verification. Checkout was stopped.');
     for (const line of normalized) {
       const stock = stockNodes.find(item => item?.id === line.merchandiseId);
-      if (!stock || !stock.availableForSale || stock.quantityAvailable === null || stock.quantityAvailable < line.quantity) {
+      if (!stock || !stock.availableForSale || (!stock.currentlyNotInStock && (stock.quantityAvailable === null || stock.quantityAvailable < line.quantity))) {
         throw new Error('One or more items are no longer available in the requested quantity. Refresh your shopping bag and try again.');
       }
     }
