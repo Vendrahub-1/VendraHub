@@ -38,7 +38,7 @@ const PUBLIC_PRODUCTS_BY_IDS_QUERY = `
     shop { currencyCode }
     nodes(ids: $ids) {
       ... on Product {
-        id title handle description availableForSale status
+        id title handle description status
         featuredMedia { ... on MediaImage { image { url altText } } }
         priceRangeV2 { minVariantPrice { amount currencyCode } }
         resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
@@ -96,7 +96,7 @@ async function getPublicProductsByIds(ids: string[]): Promise<ShopifyWishlistPro
 
 async function getPublicProducts(search: string, limit: number): Promise<StorefrontProduct[]> {
   const searchParts = ["status:active", "published_status:published"];
-  if (search) searchParts.push(`title:*${search.replace(/[^\\p{L}\\p{N}\\s-]/gu, " ")}*`);
+  if (search) searchParts.push(`title:*${search.replace(/[^\p{L}\p{N}\s-]/gu, " ")}*`);
   const data = await shopifyAdminGraphql<AdminCatalogResponse>(PUBLIC_PRODUCTS_QUERY, {
     first: limit,
     query: searchParts.join(" "),
@@ -105,6 +105,7 @@ async function getPublicProducts(search: string, limit: number): Promise<Storefr
 }
 
 async function getPublicProductByHandle(handle: string): Promise<StorefrontProduct | null> {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(handle)) return null;
   const data = await shopifyAdminGraphql<AdminCatalogResponse>(PUBLIC_PRODUCTS_QUERY, {
     first: 1,
     query: `status:active published_status:published handle:${handle}`,
