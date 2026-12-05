@@ -17,7 +17,8 @@ const emptyForm: ProductForm = { title: '', description: '', vendor: 'VendraHub'
 const statuses = ['ALL', 'ACTIVE', 'DRAFT', 'ARCHIVED'] as const;
 
 export default function ProductsManager() {
- const [products, setProducts] = useState<Product[]>([]);\n const [currencyCode, setCurrencyCode] = useState('NGN');
+ const [products, setProducts] = useState<Product[]>([]);
+ const [currencyCode, setCurrencyCode] = useState('NGN');
  const [nextCursor, setNextCursor] = useState<string | null>(null);
  const [hasNextPage, setHasNextPage] = useState(false);
  const [loadingMore, setLoadingMore] = useState(false);
@@ -34,7 +35,10 @@ export default function ProductsManager() {
  const [optionValuesText, setOptionValuesText] = useState('');
  const [variantPrice, setVariantPrice] = useState('');
  const [variantSku, setVariantSku] = useState('');
- const [variantSelections, setVariantSelections] = useState<Record<string, string>>({});\n const filterKey = `${status}\\u0000${query.trim()}`;\n const filterKeyRef = useRef(filterKey);\n filterKeyRef.current = filterKey;
+ const [variantSelections, setVariantSelections] = useState<Record<string, string>>({});
+ const filterKey = `${status}:${query.trim()}`;
+ const filterKeyRef = useRef(filterKey);
+ filterKeyRef.current = filterKey;
 
  const load = useCallback(async () => {
   setLoading(true); setError('');
@@ -55,6 +59,7 @@ export default function ProductsManager() {
 
  const loadMore = useCallback(async () => {
   if (!nextCursor || loadingMore) return;
+  const requestedFilterKey = filterKey;
   setLoadingMore(true); setError('');
   try {
    const params = new URLSearchParams({ status, after: nextCursor });
@@ -62,6 +67,7 @@ export default function ProductsManager() {
    const response = await fetch('/api/admin/products?' + params.toString(), { cache: 'no-store' });
    const data = await response.json();
    if (!response.ok) throw new Error(data.error || 'Could not load more products.');
+   if (filterKeyRef.current !== requestedFilterKey) return;
    setProducts(current => [...current, ...(data.products ?? [])]);
    setNextCursor(data.pageInfo?.endCursor ?? null);
    setHasNextPage(Boolean(data.pageInfo?.hasNextPage));
