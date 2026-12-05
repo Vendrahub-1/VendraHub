@@ -18,6 +18,18 @@ const CART_CREATE = `
   }
 `;
 
+const VARIANT_STOCK_QUERY = `
+  query VendraHubCartStock($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on ProductVariant {
+        id
+        availableForSale
+        quantityAvailable
+      }
+    }
+  }
+`;
+
 export async function createShopifyCheckout(lines: CartLine[]) {
   const [apiVersion, publicToken, customerPrivateToken, privateToken, privateToken1] = await Promise.all([
     runtimeEnv('SHOPIFY_STOREFRONT_API_VERSION'),
@@ -58,7 +70,40 @@ export async function createShopifyCheckout(lines: CartLine[]) {
 
   let lastAuthStatus: number | null = null;
   for (const candidate of tokenCandidates) {
-    const response = await fetch(`https://${shopifyDomain}/api/${version}/graphql.json`, {
+    const endpoint = `https://${shopifyDomain}/api/${version}/graphql.json`;
+    const stockResponse = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [candidate.header]: candidate.token },
+      body: JSON.stringify({ query: VARIANT_STOCK_QUERY, variables: { ids: normalized.map(line => line.merchandiseId) } }),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (stockResponse.status === 401 || stockResponse.status === 403) {
+      lastAuthStatus = stockResponse.status;
+      continue;
+    }
+    if (!stockResponse.ok) throw new Error(`Shopify stock validation is unavailable (${stockResponse.status}).`);
+    const stockPayload = await stockResponse.json() as {
+      data?: { nodes?: Array<{ id: string; availableForSale: boolean; quantityAvailable: number | null } | null> };
+      errors?: Array<{ message?: string }>;
+    };
+    if (stockPayload.errors?.length) {
+      if (stockPayload.errors.some(item => /access denied|unauthorized|forbidden/i.test(item.message ?? ''))) {
+        lastAuthStatus = 403;
+        continue;
+      }
+      throw new Error('Shopify could not verify current stock. Checkout was stopped.');
+    }
+    const stockNodes = stockPayload.data?.nodes;
+    if (!Array.isArray(stockNodes)) throw new Error('Shopify returned no stock verification. Checkout was stopped.');
+    for (const line of normalized) {
+      const stock = stockNodes.find(item => item?.id === line.merchandiseId);
+      if (!stock || !stock.availableForSale || stock.quantityAvailable === null || stock.quantityAvailable < line.quantity) {
+        throw new Error('One or more items are no longer available in the requested quantity. Refresh your shopping bag and try again.');
+      }
+    }
+
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -99,20 +144,5 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     return { cartId: result.cart.id, checkoutUrl: checkout.toString() };
   }
 
-  // A Shopify cart permalink is a hosted checkout fallback only; it does not create
-  // a VendraHub order record or confirm payment.
-  const permalinkItems = normalized.map((line) => {
-    const variantId = line.merchandiseId.split('/').pop();
-    if (!variantId || !/^\d+$/.test(variantId)) {
-      throw new Error('Invalid Shopify product variant identifier.');
-    }
-    return `${variantId}:${line.quantity}`;
-  });
-  const checkoutUrl = new URL(`/cart/${permalinkItems.join(',')}`, `https://${shopifyDomain}`);
-
-  if (checkoutUrl.protocol !== 'https:' || !checkoutUrl.hostname.endsWith('.myshopify.com')) {
-    throw new Error(`Shopify rejected all configured Storefront API tokens (${lastAuthStatus ?? 'unknown'}).`);
-  }
-
-  return { cartId: null, checkoutUrl: checkoutUrl.toString() };
+  throw new Error(`Shopify Storefront API rejected all configured tokens (${lastAuthStatus ?? 'unknown'}). Checkout was stopped because live stock could not be verified.`);
 }
