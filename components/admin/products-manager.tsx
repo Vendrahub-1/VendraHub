@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 type Product = {
  id: string; title: string; handle: string; descriptionHtml: string; vendor: string; productType: string;
@@ -17,7 +17,7 @@ const emptyForm: ProductForm = { title: '', description: '', vendor: 'VendraHub'
 const statuses = ['ALL', 'ACTIVE', 'DRAFT', 'ARCHIVED'] as const;
 
 export default function ProductsManager() {
- const [products, setProducts] = useState<Product[]>([]);
+ const [products, setProducts] = useState<Product[]>([]);\n const [currencyCode, setCurrencyCode] = useState('NGN');
  const [nextCursor, setNextCursor] = useState<string | null>(null);
  const [hasNextPage, setHasNextPage] = useState(false);
  const [loadingMore, setLoadingMore] = useState(false);
@@ -34,7 +34,7 @@ export default function ProductsManager() {
  const [optionValuesText, setOptionValuesText] = useState('');
  const [variantPrice, setVariantPrice] = useState('');
  const [variantSku, setVariantSku] = useState('');
- const [variantSelections, setVariantSelections] = useState<Record<string, string>>({});
+ const [variantSelections, setVariantSelections] = useState<Record<string, string>>({});\n const filterKey = `${status}\\u0000${query.trim()}`;\n const filterKeyRef = useRef(filterKey);\n filterKeyRef.current = filterKey;
 
  const load = useCallback(async () => {
   setLoading(true); setError('');
@@ -70,7 +70,7 @@ export default function ProductsManager() {
   } finally {
    setLoadingMore(false);
   }
- }, [loadingMore, nextCursor, query, status]);
+ }, [filterKey, loadingMore, nextCursor, query, status]);
 
  const openCreate = () => { setEditing(null); setForm(emptyForm); setCreating(true); setNotice(''); };
  const openEdit = (product: Product) => {
@@ -185,7 +185,7 @@ export default function ProductsManager() {
   </form>}
   <section className="admin-card admin-data-panel">
    <div className="card-heading"><div><h3>Shopify product catalogue</h3><p>Manage product details and Online Store publication.</p></div><span className="muted-tag">{products.length} PRODUCTS</span></div>
-   {loading ? <div className="admin-empty">Loading Shopify products…</div> : products.length === 0 ? <div className="admin-empty"><strong>No products found</strong><p>{error ? 'Resolve the connection issue above and retry.' : 'Add your first product or change the filters.'}</p><button type="button" className="admin-products-secondary" onClick={() => void load()}>Refresh</button></div> : <div className="admin-table-wrap"><table className="admin-data-table"><thead><tr><th>Product</th><th>Price</th><th>SKU</th><th>Status</th><th>Inventory</th><th>Actions</th></tr></thead><tbody>{products.map(product => { return <tr key={product.id}><td><div className="admin-product-cell">{product.featuredImage?.url && <img src={product.featuredImage.url} alt={product.featuredImage.altText ?? product.title} />}{product.media?.nodes?.filter(item => item.mediaContentType === 'IMAGE' && item.status === 'READY' && item.preview?.image?.url && item.preview.image.url !== product.featuredImage?.url).slice(0, 4).map((item, imageIndex) => <img key={item.preview!.image!.url + imageIndex} src={item.preview!.image!.url} alt={item.preview!.image!.altText ?? product.title + ' image ' + (imageIndex + 2)} />)}<div><strong>{product.title}</strong><small>{product.vendor || '—'} · {product.productType || 'Uncategorised'} · {product.variants.nodes.length} variants</small></div></div></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}><strong>{item.title}</strong> · ₦{Number(item.price).toLocaleString('en-NG', {minimumFractionDigits:2, maximumFractionDigits:2})}</span>)}</div></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}>{item.title}: {item.sku || '—'}</span>)}</div></td><td><span className={'admin-product-status status-' + product.status.toLowerCase()}>{product.onlineStorePublished ? 'Published to Online Store' : product.status}</span></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}>{item.title}: {item.inventoryQuantity ?? 'Not tracked'}</span>)}</div></td><td><div className="admin-product-actions"><button type="button" className="admin-products-secondary" onClick={() => openEdit(product)}>Edit</button>{product.onlineStorePublished ? <button type="button" className="admin-products-secondary" onClick={() => void publication(product, 'unpublish')}>Unpublish</button> : <button type="button" className="admin-products-primary" onClick={() => void publication(product, 'publish')} disabled={product.status === 'ARCHIVED'}>Publish</button>}</div></td></tr>; })}</tbody></table></div>}
+   {loading ? <div className="admin-empty">Loading Shopify products…</div> : products.length === 0 ? <div className="admin-empty"><strong>No products found</strong><p>{error ? 'Resolve the connection issue above and retry.' : 'Add your first product or change the filters.'}</p><button type="button" className="admin-products-secondary" onClick={() => void load()}>Refresh</button></div> : <div className="admin-table-wrap"><table className="admin-data-table"><thead><tr><th>Product</th><th>Price</th><th>SKU</th><th>Status</th><th>Inventory</th><th>Actions</th></tr></thead><tbody>{products.map(product => { return <tr key={product.id}><td><div className="admin-product-cell">{product.featuredImage?.url && <img src={product.featuredImage.url} alt={product.featuredImage.altText ?? product.title} />}{product.media?.nodes?.filter(item => item.mediaContentType === 'IMAGE' && item.status === 'READY' && item.preview?.image?.url && item.preview.image.url !== product.featuredImage?.url).slice(0, 4).map((item, imageIndex) => <img key={item.preview!.image!.url + imageIndex} src={item.preview!.image!.url} alt={item.preview!.image!.altText ?? product.title + ' image ' + (imageIndex + 2)} />)}<div><strong>{product.title}</strong><small>{product.vendor || '—'} · {product.productType || 'Uncategorised'} · {product.variants.nodes.length} variants</small></div></div></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}><strong>{item.title}</strong> · {new Intl.NumberFormat('en-NG', { style: 'currency', currency: currencyCode }).format(Number(item.price))}</span>)}</div></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}>{item.title}: {item.sku || '—'}</span>)}</div></td><td><span className={'admin-product-status status-' + product.status.toLowerCase()}>{product.onlineStorePublished ? 'Published to Online Store' : product.status}</span></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}>{item.title}: {item.inventoryQuantity ?? 'Not tracked'}</span>)}</div></td><td><div className="admin-product-actions"><button type="button" className="admin-products-secondary" onClick={() => openEdit(product)}>Edit</button>{product.onlineStorePublished ? <button type="button" className="admin-products-secondary" onClick={() => void publication(product, 'unpublish')}>Unpublish</button> : <button type="button" className="admin-products-primary" onClick={() => void publication(product, 'publish')} disabled={product.status === 'ARCHIVED'}>Publish</button>}</div></td></tr>; })}</tbody></table></div>}
   </section>
   {hasNextPage && <div className="admin-products-pagination"><button type="button" className="admin-products-secondary" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more Shopify products'}</button></div>}
   <p className="admin-products-footnote">Showing all variants and available product images returned by Shopify. New products are created as drafts. Publishing and unpublishing require confirmation. Product deletion is intentionally not offered here.</p>
