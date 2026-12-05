@@ -49,6 +49,7 @@ export default function ProductsManager() {
    const data = await response.json();
    if (!response.ok) throw new Error(data.error || 'Could not load products.');
    setProducts(data.products ?? []);
+   setCurrencyCode(data.currencyCode || 'NGN');
    setNextCursor(data.pageInfo?.endCursor ?? null);
    setHasNextPage(Boolean(data.pageInfo?.hasNextPage));
   } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load products.'); }
