@@ -73,7 +73,7 @@ export async function getShopifyAdminAccessToken(forceClientCredentials = false)
   // Reuse a previously exchanged token while it remains valid. Otherwise try the
   // configured static token first, then allow callers to force client-credentials
   // exchange when Shopify rejects that static token.
-  if (cachedToken && cachedToken.domain === domain && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+  if (!forceClientCredentials && cachedToken && cachedToken.domain === domain && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
   if (staticToken && !forceClientCredentials) return staticToken;
 
   if (clientId && clientSecret) {
