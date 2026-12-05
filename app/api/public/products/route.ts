@@ -105,8 +105,12 @@ async function getPublicProducts(search: string, limit: number): Promise<Storefr
 }
 
 async function getPublicProductByHandle(handle: string): Promise<StorefrontProduct | null> {
-  const data = await getPublicProducts("", 100);
-  return data.find(product => product.handle === handle) ?? null;
+  const data = await shopifyAdminGraphql<AdminCatalogResponse>(PUBLIC_PRODUCTS_QUERY, {
+    first: 1,
+    query: `status:active published_status:published handle:${handle}`,
+  });
+  const product = data.products.nodes.find(isOnlineStoreProduct);
+  return product ? toStorefrontProduct(product, data.shop.currencyCode) : null;
 }
 
 
