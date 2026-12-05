@@ -44,24 +44,20 @@ if (!config.includes("WORKER_SELF_REFERENCE:")) {
   }
 }
 
-// Match the existing production service binding environment so Wrangler does not
-// interpret this as a destructive remote-configuration change.
-const serviceBindingWithOptionalEnvironment = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"(?:\s*,\s*environment:\s*"production")?\s*\}\)/;
-if (!serviceBindingWithOptionalEnvironment.test(config)) {
-  throw new Error("Unexpected vinext config: unable to verify the admin production service binding.");
+// The Cloudflare Vite plugin's bindings.worker() schema accepts the worker name,
+// but not Wrangler's environment property. Keep this in the plugin-supported shape.
+const serviceBinding = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"\s*\}\)/;
+if (!serviceBinding.test(config)) {
+  throw new Error("Unexpected vinext config: unable to verify the admin service binding.");
 }
-config = config.replace(
-  serviceBindingWithOptionalEnvironment,
-  'WORKER_SELF_REFERENCE: bindings.worker({ worker: "vendrahub", environment: "production" })',
-);
 
 if (workerName === "vendrahub" && !config.includes("OPENAI_MODEL:")) {
-  const serviceBinding = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"(?:\s*,\s*environment:\s*"production")?\s*\}\),?/;
-  if (!serviceBinding.test(config)) {
+  const serviceBindingForAi = /WORKER_SELF_REFERENCE:\s*bindings\.worker\(\{\s*worker:\s*"vendrahub"\s*\}\),?/;
+  if (!serviceBindingForAi.test(config)) {
     throw new Error("Unexpected vinext config: unable to add the admin AI model binding.");
   }
   config = config.replace(
-    serviceBinding,
+    serviceBindingForAi,
     (match) => match + "\n      OPENAI_MODEL: bindings.text(\"gpt-6.2-astra\"),",
   );
 }
