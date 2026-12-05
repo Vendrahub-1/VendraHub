@@ -24,6 +24,7 @@ const VARIANT_STOCK_QUERY = `
       ... on ProductVariant {
         id
         availableForSale
+        currentlyNotInStock
         quantityAvailable
       }
     }
