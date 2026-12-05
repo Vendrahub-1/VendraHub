@@ -37,8 +37,14 @@ if (workerName === "vendrahub-customer") {
 if (workerName === "vendrahub") {
   config = ensureOnce(
     config,
-    /IMAGES:\\s*bindings\\.images\\(\\),?/,
+    /IMAGES:\s*bindings\.images\(\),?/,
     'SHOPIFY_STORE_ADMIN_DOMAIN: bindings.text("vendrahub.myshopify.com"),',
+    "Images binding",
+  );
+  config = ensureOnce(
+    config,
+    /IMAGES:\s*bindings\.images\(\),?/,
+    'SHOPIFY_STORE_URI_DOMAIN: bindings.text("vendrahub.myshopify.com"),',
     "Images binding",
   );
 }
