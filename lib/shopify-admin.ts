@@ -53,11 +53,11 @@ async function getShopifyConfig() {
   const [clientId, clientSecret, configuredDomain] = await Promise.all([
     firstConfigured("SHOPIFY_ADMIN_CLIENT_ID", "SHOPIFY_CLIENT_ID"),
     firstConfigured("SHOPIFY_ADMIN_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET"),
-    firstConfigured("SHOPIFY_STORE_DOMAIN", "SHOPIFY_STORE_ADMIN_DOMAIN"),
+    firstConfigured("SHOPIFY_STORE_ADMIN_DOMAIN", "SHOPIFY_STORE_DOMAIN"),
   ]);
   const domain = (configuredDomain ?? "").replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
   if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
-    throw new Error("Shopify admin store domain is missing or invalid. Set SHOPIFY_STORE_DOMAIN to the connected store's myshopify.com domain.");
+    throw new Error("Shopify admin store domain is missing or invalid. Set SHOPIFY_STORE_ADMIN_DOMAIN to the connected store's myshopify.com domain.");
   }
   return { domain, clientId, clientSecret };
 }
@@ -70,8 +70,11 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
     "SHOPIFY_ADMIN_ACCESS_TOKEN",
   );
 
-  // Prefer a fresh store-scoped token from the Dev Dashboard app credentials.
-  // This prevents a static token from a different store overriding the intended connection.
+  // An explicitly configured Admin API access token is the established credential
+  // for this Worker. Use it before attempting client-credentials exchange: a stale
+  // Dev Dashboard client secret must not block a valid store-scoped Admin token.
+  if (staticToken) return staticToken;
+
   if (cachedToken && cachedToken.domain === domain && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
 
   if (clientId && clientSecret) {
@@ -102,8 +105,7 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
     return cachedToken.value;
   }
 
-  if (staticToken) return staticToken;
-  throw new Error("Shopify Admin credentials are missing. Configure SHOPIFY_STORE_DOMAIN and the matching SHOPIFY_CLIENT_ID/SHOPIFY_CLIENT_SECRET pair, or a matching SHOPIFY_ADMIN_ACCESS_TOKEN.");
+  throw new Error("Shopify Admin credentials are missing. Configure SHOPIFY_STORE_ADMIN_DOMAIN and SHOPIFY_ADMIN_ACCESS_TOKEN, or the matching SHOPIFY_CLIENT_ID/SHOPIFY_CLIENT_SECRET pair.");
 }
 
 export async function shopifyAdminGraphql<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
