@@ -7,7 +7,7 @@ import type { ShopifyWishlistProduct, StorefrontProduct } from "@/lib/shopify";
 export const dynamic = "force-dynamic";
 
 type AdminCatalogProduct = {
-  id: string; title: string; handle: string; description: string; availableForSale: boolean; status: string;
+  id: string; title: string; handle: string; description: string; status: string;
   featuredMedia: { image: { url: string; altText: string | null } | null } | null;
   priceRangeV2: { minVariantPrice: { amount: string; currencyCode: string } };
   resourcePublicationsV2: { nodes: Array<{ isPublished: boolean; publication: { catalog: { title: string } | null } }> };
@@ -21,7 +21,7 @@ const PUBLIC_PRODUCTS_QUERY = `
     shop { currencyCode }
     products(first: $first, query: $query, sortKey: RELEVANCE) {
       nodes {
-        id title handle description availableForSale status
+        id title handle description status
         featuredMedia { ... on MediaImage { image { url altText } } }
         priceRangeV2 { minVariantPrice { amount currencyCode } }
         resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
@@ -72,7 +72,7 @@ function toStorefrontProduct(product: AdminCatalogProduct, storeCurrency: string
     title: product.title,
     handle: product.handle,
     description: product.description,
-    availableForSale: product.availableForSale,
+    availableForSale: variants.some(variant => variant.availableForSale),
     imageUrl: product.featuredMedia?.image?.url ?? null,
     imageAlt: product.featuredMedia?.image?.altText ?? null,
     price: firstAvailable?.price ?? product.priceRangeV2.minVariantPrice.amount,
