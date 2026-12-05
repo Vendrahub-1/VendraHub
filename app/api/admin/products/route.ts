@@ -24,6 +24,7 @@ type ProductList = { shop: { currencyCode: string }; products: { nodes: ProductN
 
 const LIST_QUERY = `
  query VendraHubAdminProducts($first: Int!, $after: String, $query: String) {
+  shop { currencyCode }
   products(first: $first, after: $after, query: $query, sortKey: UPDATED_AT, reverse: true) {
    nodes { id title handle descriptionHtml vendor productType status publishedAt tags
     featuredImage { url altText }
