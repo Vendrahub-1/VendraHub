@@ -15,6 +15,7 @@ type ProductNode = {
   id: string; title: string; handle: string; descriptionHtml: string; vendor: string; productType: string;
   status: string; publishedAt: string | null; tags: string[];
   featuredImage: { url: string; altText: string | null } | null;
+  media: { nodes: Array<{ mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
   options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
   variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
 };
