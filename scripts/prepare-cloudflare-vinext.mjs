@@ -25,12 +25,14 @@ config = ensureOnce(
   "ASSETS binding",
 );
 
-config = ensureOnce(
-  config,
-  /IMAGES:\s*bindings\.images\(\),?/,
-  'SHOPIFY_STORE_URI_DOMAIN: bindings.text("vendrahub.myshopify.com"),',
-  "Images binding",
-);
+if (workerName === "vendrahub-customer") {
+  config = ensureOnce(
+    config,
+    /IMAGES:\s*bindings\.images\(\),?/,
+    'SHOPIFY_STORE_URI_DOMAIN: bindings.text("vendrahub.myshopify.com"),',
+    "Images binding",
+  );
+}
 
 if (!config.includes("WORKER_SELF_REFERENCE:")) {
   config = config.replace(
