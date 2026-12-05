@@ -19,10 +19,10 @@ async function getStorefrontConfig() {
   ]);
   // Customer catalogue reads use the explicitly configured merchant store.
   // Never silently pin requests to a previous Shopify account.
-  const configuredDomain = (await runtimeEnv('SHOPIFY_STORE_DOMAIN'))?.trim();
+  const configuredDomain = ((await runtimeEnv('SHOPIFY_STORE_URI_DOMAIN')) ?? (await runtimeEnv('SHOPIFY_STORE_DOMAIN')))?.trim();
   const domain = (configuredDomain ?? '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
-    throw new Error('SHOPIFY_STORE_DOMAIN must be set to the connected Shopify store domain.');
+    throw new Error('SHOPIFY_STORE_URI_DOMAIN or SHOPIFY_STORE_DOMAIN must be set to the connected Shopify store domain.');
   }
   const tokens: StorefrontTokenCandidate[] = [
     { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
