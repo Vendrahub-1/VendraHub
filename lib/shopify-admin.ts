@@ -62,7 +62,7 @@ async function getShopifyConfig() {
   return { domain, clientId, clientSecret };
 }
 
-export async function getShopifyAdminAccessToken(): Promise<string> {
+export async function getShopifyAdminAccessToken(forceClientCredentials = false): Promise<string> {
   const { domain, clientId, clientSecret } = await getShopifyConfig();
   const staticToken = await firstConfigured(
     "SHOPIFY_ADMIN_API_ACCESS_TOKEN",
@@ -70,12 +70,11 @@ export async function getShopifyAdminAccessToken(): Promise<string> {
     "SHOPIFY_ADMIN_ACCESS_TOKEN",
   );
 
-  // An explicitly configured Admin API access token is the established credential
-  // for this Worker. Use it before attempting client-credentials exchange: a stale
-  // Dev Dashboard client secret must not block a valid store-scoped Admin token.
-  if (staticToken) return staticToken;
-
+  // Reuse a previously exchanged token while it remains valid. Otherwise try the
+  // configured static token first, then allow callers to force client-credentials
+  // exchange when Shopify rejects that static token.
   if (cachedToken && cachedToken.domain === domain && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+  if (staticToken && !forceClientCredentials) return staticToken;
 
   if (clientId && clientSecret) {
     const response = await fetch(`https://${domain}/admin/oauth/access_token`, {
@@ -115,13 +114,23 @@ export async function shopifyAdminGraphql<T>(query: string, variables?: Record<s
     firstConfigured("SHOPIFY_ADMIN_API_VERSION", "SHOPIFY_API_VERSION"),
   ]);
   const version = configuredVersion ?? "2026-10";
-  const response = await fetch(`https://${domain}/admin/api/${version}/graphql.json`, {
+  const endpoint = `https://${domain}/admin/api/${version}/graphql.json`;
+  const sendQuery = (accessToken: string) => fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": token },
+    headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": accessToken },
     body: JSON.stringify({ query, variables }),
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),
   });
+
+  let response = await sendQuery(token);
+  // Cloudflare may still hold a revoked or copied-from-another-app static token.
+  // On authentication/authorization failure, retry once with the configured app's
+  // client-credentials token. A successful exchange is cached for later requests.
+  if (response.status === 401 || response.status === 403) {
+    const clientCredentialsToken = await getShopifyAdminAccessToken(true);
+    if (clientCredentialsToken !== token) response = await sendQuery(clientCredentialsToken);
+  }
 
   const rawBody = await response.text();
   let payload: ShopifyGraphqlResponse<T> = {};
