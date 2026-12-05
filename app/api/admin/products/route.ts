@@ -16,6 +16,7 @@ type ProductNode = {
   status: string; publishedAt: string | null; tags: string[];
   featuredImage: { url: string; altText: string | null } | null;
   media: { nodes: Array<{ mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
+  resourcePublicationsV2: { nodes: Array<{ isPublished: boolean; publication: { catalog: { title: string } | null } }> };
   options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
   variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
 };
@@ -26,6 +27,8 @@ const LIST_QUERY = `
   products(first: $first, after: $after, query: $query, sortKey: UPDATED_AT, reverse: true) {
    nodes { id title handle descriptionHtml vendor productType status publishedAt tags
     featuredImage { url altText }
+    media(first: 20) { nodes { mediaContentType status preview { image { url altText } } } }
+    resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
     options { id name position optionValues { id name } }
     variants(first: 100) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
    }
@@ -68,7 +71,13 @@ export async function GET(request: NextRequest) {
   if (search) queryParts.push(`title:*${search.replace(/[^\p{L}\p{N}\s-]/gu, ' ')}*`);
   try {
     const data = await shopifyAdminGraphql<ProductList>(LIST_QUERY, { first: 40, after: after || null, query: queryParts.join(' ') || null });
-    return json({ products: data.products.nodes, pageInfo: data.products.pageInfo });
+    const products = data.products.nodes.map(product => ({
+      ...product,
+      onlineStorePublished: product.resourcePublicationsV2.nodes.some(item =>
+        item.isPublished && /online store/i.test(item.publication.catalog?.title ?? '')
+      ),
+    }));
+    return json({ products, pageInfo: data.products.pageInfo });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error('Admin Shopify product list failed:', detail);
