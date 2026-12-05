@@ -34,7 +34,7 @@ Set the following values in the deployment secret manager. Do not commit real cr
 
 - `SHOPIFY_STORE_DOMAIN` — for example, `vendrahub-store.myshopify.com`.
 - `SHOPIFY_STOREFRONT_API_VERSION` — currently `2026-10`.
-- `SHOPIFY_STOREFRONT_PRIVATE_TOKEN` — server-side Storefront API token with the required product-read scope.
+- `SHOPIFY_STOREFRONT_PRIVATE_TOKEN` — server-side Storefront API token with product-read and `unauthenticated_read_product_inventory` scopes. The inventory scope is required for checkout's live `quantityAvailable` check; without it, checkout fails closed.
 - `SHOPIFY_ADMIN_API_VERSION` — currently `2026-10`.
 - `SHOPIFY_ADMIN_ACCESS_TOKEN`, or the app credentials `SHOPIFY_CLIENT_ID` and `SHOPIFY_CLIENT_SECRET` for the server-side client-credentials token exchange.
 - Admin API scopes must match the specific feature: product read/write, order read, customer read, and inventory read. Customer data access may also require Shopify approval.
