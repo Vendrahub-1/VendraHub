@@ -14,7 +14,7 @@ async function ownerSession() {
 type ProductNode = {
   id: string; title: string; handle: string; descriptionHtml: string; vendor: string; productType: string;
   status: string; publishedAt: string | null; tags: string[];
-  featuredImage: { url: string; altText: string | null } | null;
+  featuredMedia: { image: { url: string; altText: string | null } | null } | null;
   media: { nodes: Array<{ mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
   resourcePublicationsV2: { nodes: Array<{ isPublished: boolean; publication: { catalog: { title: string } | null } }> };
   options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
@@ -27,7 +27,7 @@ const LIST_QUERY = `
   shop { currencyCode }
   products(first: $first, after: $after, query: $query, sortKey: UPDATED_AT, reverse: true) {
    nodes { id title handle descriptionHtml vendor productType status publishedAt tags
-    featuredImage { url altText }
+    featuredMedia { ... on MediaImage { image { url altText } } }
     media(first: 20) { nodes { mediaContentType status preview { image { url altText } } } }
     resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
     options { id name position optionValues { id name } }
@@ -74,6 +74,7 @@ export async function GET(request: NextRequest) {
     const data = await shopifyAdminGraphql<ProductList>(LIST_QUERY, { first: 40, after: after || null, query: queryParts.join(' ') || null });
     const products = data.products.nodes.map(product => ({
       ...product,
+      featuredImage: product.featuredMedia?.image ?? null,
       onlineStorePublished: product.resourcePublicationsV2.nodes.some(item =>
         item.isPublished && /online store/i.test(item.publication.catalog?.title ?? '')
       ),
