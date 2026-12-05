@@ -6,6 +6,7 @@ type Product = {
  id: string; title: string; handle: string; descriptionHtml: string; vendor: string; productType: string;
  status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED'; publishedAt: string | null; tags: string[];
  featuredImage: { url: string; altText: string | null } | null;
+ media: { nodes: Array<{ mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
  options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
  variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
 };
@@ -16,6 +17,9 @@ const statuses = ['ALL', 'ACTIVE', 'DRAFT', 'ARCHIVED'] as const;
 
 export default function ProductsManager() {
  const [products, setProducts] = useState<Product[]>([]);
+ const [nextCursor, setNextCursor] = useState<string | null>(null);
+ const [hasNextPage, setHasNextPage] = useState(false);
+ const [loadingMore, setLoadingMore] = useState(false);
  const [query, setQuery] = useState('');
  const [status, setStatus] = useState<(typeof statuses)[number]>('ALL');
  const [loading, setLoading] = useState(true);
@@ -40,11 +44,32 @@ export default function ProductsManager() {
    const data = await response.json();
    if (!response.ok) throw new Error(data.error || 'Could not load products.');
    setProducts(data.products ?? []);
+   setNextCursor(data.pageInfo?.endCursor ?? null);
+   setHasNextPage(Boolean(data.pageInfo?.hasNextPage));
   } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load products.'); }
   finally { setLoading(false); }
  }, [query, status]);
 
  useEffect(() => { void load(); }, [load]);
+
+ const loadMore = useCallback(async () => {
+  if (!nextCursor || loadingMore) return;
+  setLoadingMore(true); setError('');
+  try {
+   const params = new URLSearchParams({ status, after: nextCursor });
+   if (query.trim()) params.set('q', query.trim());
+   const response = await fetch('/api/admin/products?' + params.toString(), { cache: 'no-store' });
+   const data = await response.json();
+   if (!response.ok) throw new Error(data.error || 'Could not load more products.');
+   setProducts(current => [...current, ...(data.products ?? [])]);
+   setNextCursor(data.pageInfo?.endCursor ?? null);
+   setHasNextPage(Boolean(data.pageInfo?.hasNextPage));
+  } catch (reason) {
+   setError(reason instanceof Error ? reason.message : 'Could not load more products.');
+  } finally {
+   setLoadingMore(false);
+  }
+ }, [loadingMore, nextCursor, query, status]);
 
  const openCreate = () => { setEditing(null); setForm(emptyForm); setCreating(true); setNotice(''); };
  const openEdit = (product: Product) => {
@@ -159,8 +184,9 @@ export default function ProductsManager() {
   </form>}
   <section className="admin-card admin-data-panel">
    <div className="card-heading"><div><h3>Shopify product catalogue</h3><p>Manage product details and Online Store publication.</p></div><span className="muted-tag">{products.length} PRODUCTS</span></div>
-   {loading ? <div className="admin-empty">Loading Shopify products…</div> : products.length === 0 ? <div className="admin-empty"><strong>No products found</strong><p>{error ? 'Resolve the connection issue above and retry.' : 'Add your first product or change the filters.'}</p><button type="button" className="admin-products-secondary" onClick={() => void load()}>Refresh</button></div> : <div className="admin-table-wrap"><table className="admin-data-table"><thead><tr><th>Product</th><th>Price</th><th>SKU</th><th>Status</th><th>Inventory</th><th>Actions</th></tr></thead><tbody>{products.map(product => { const variant = product.variants.nodes[0]; return <tr key={product.id}><td><div className="admin-product-cell">{product.featuredImage?.url && <img src={product.featuredImage.url} alt={product.featuredImage.altText ?? ''} />}<div><strong>{product.title}</strong><small>{product.vendor || '—'} · {product.productType || 'Uncategorised'}</small></div></div></td><td>{variant?.price ?? '—'}</td><td>{variant?.sku || '—'}</td><td><span className={'admin-product-status status-' + product.status.toLowerCase()}>{product.publishedAt ? 'Published' : product.status}</span></td><td>{variant?.inventoryQuantity ?? 'Not tracked'}</td><td><div className="admin-product-actions"><button type="button" className="admin-products-secondary" onClick={() => openEdit(product)}>Edit</button>{product.publishedAt ? <button type="button" className="admin-products-secondary" onClick={() => void publication(product, 'unpublish')}>Unpublish</button> : <button type="button" className="admin-products-primary" onClick={() => void publication(product, 'publish')} disabled={product.status === 'ARCHIVED'}>Publish</button>}</div></td></tr>; })}</tbody></table></div>}
+   {loading ? <div className="admin-empty">Loading Shopify products…</div> : products.length === 0 ? <div className="admin-empty"><strong>No products found</strong><p>{error ? 'Resolve the connection issue above and retry.' : 'Add your first product or change the filters.'}</p><button type="button" className="admin-products-secondary" onClick={() => void load()}>Refresh</button></div> : <div className="admin-table-wrap"><table className="admin-data-table"><thead><tr><th>Product</th><th>Price</th><th>SKU</th><th>Status</th><th>Inventory</th><th>Actions</th></tr></thead><tbody>{products.map(product => { const variant = product.variants.nodes[0]; return <tr key={product.id}><td><div className="admin-product-cell">{product.featuredImage?.url && <img src={product.featuredImage.url} alt={product.featuredImage.altText ?? product.title} />}{product.media?.nodes?.filter(item => item.mediaContentType === 'IMAGE' && item.status === 'READY' && item.preview?.image?.url && item.preview.image.url !== product.featuredImage?.url).slice(0, 4).map((item, imageIndex) => <img key={item.preview!.image!.url + imageIndex} src={item.preview!.image!.url} alt={item.preview!.image!.altText ?? product.title + ' image ' + (imageIndex + 2)} />)}<div><strong>{product.title}</strong><small>{product.vendor || '—'} · {product.productType || 'Uncategorised'} · {product.variants.nodes.length} variants</small></div></div></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}><strong>{item.title}</strong> · ₦{Number(item.price).toLocaleString('en-NG', {minimumFractionDigits:2, maximumFractionDigits:2})}</span>)}</div></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}>{item.title}: {item.sku || '—'}</span>)}</div></td><td><span className={'admin-product-status status-' + product.status.toLowerCase()}>{product.publishedAt ? 'Published' : product.status}</span></td><td><div className="admin-product-variant-list">{product.variants.nodes.map(item => <span key={item.id}>{item.title}: {item.inventoryQuantity ?? 'Not tracked'}</span>)}</div></td><td><div className="admin-product-actions"><button type="button" className="admin-products-secondary" onClick={() => openEdit(product)}>Edit</button>{product.publishedAt ? <button type="button" className="admin-products-secondary" onClick={() => void publication(product, 'unpublish')}>Unpublish</button> : <button type="button" className="admin-products-primary" onClick={() => void publication(product, 'publish')} disabled={product.status === 'ARCHIVED'}>Publish</button>}</div></td></tr>; })}</tbody></table></div>}
   </section>
-  <p className="admin-products-footnote">New products are created as drafts. Publishing and unpublishing require confirmation. Product deletion is intentionally not offered here.</p>
+  {hasNextPage && <div className="admin-products-pagination"><button type="button" className="admin-products-secondary" onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more Shopify products'}</button></div>}
+  <p className="admin-products-footnote">Showing all variants and available product images returned by Shopify. New products are created as drafts. Publishing and unpublishing require confirmation. Product deletion is intentionally not offered here.</p>
  </section>;
 }
