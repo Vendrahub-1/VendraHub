@@ -14,8 +14,8 @@ type ShopifyGraphqlResponse<T> = {
 export function safeProviderMessage(value: unknown): string {
   return String(value ?? 'Unknown provider error')
     .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-    .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-    .replace(/[\\r\\n]+/g, ' ')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[\r\n]+/g, ' ')
     .slice(0, 240);
 }
 
@@ -55,8 +55,8 @@ async function getShopifyConfig() {
     firstConfigured("SHOPIFY_ADMIN_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET"),
     firstConfigured("SHOPIFY_STORE_ADMIN_DOMAIN", "SHOPIFY_STORE_DOMAIN"),
   ]);
-  const domain = (configuredDomain ?? "").replace(/^https?:\\/\\//i, "").split("/")[0].toLowerCase();
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(domain)) {
+  const domain = (configuredDomain ?? "").replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
     throw new Error("Shopify admin store domain is missing or invalid. Set SHOPIFY_STORE_ADMIN_DOMAIN to the connected store's myshopify.com domain.");
   }
   return { domain, clientId, clientSecret };
