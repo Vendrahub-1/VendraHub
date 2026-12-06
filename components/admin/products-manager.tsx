@@ -37,10 +37,12 @@ export default function ProductsManager() {
  const [variantSku, setVariantSku] = useState('');
  const [variantSelections, setVariantSelections] = useState<Record<string, string>>({});
  const filterKey = `${status}:${query.trim()}`;
+ const loadRequestRef = useRef(0);
  const filterKeyRef = useRef(filterKey);
  filterKeyRef.current = filterKey;
 
  const load = useCallback(async () => {
+  const requestId = ++loadRequestRef.current;
   setLoading(true); setError('');
   try {
    const params = new URLSearchParams({ status });
@@ -48,12 +50,13 @@ export default function ProductsManager() {
    const response = await fetch('/api/admin/products?' + params.toString(), { cache: 'no-store' });
    const data = await response.json();
    if (!response.ok) throw new Error(data.error || 'Could not load products.');
+   if (requestId !== loadRequestRef.current) return;
    setProducts(data.products ?? []);
    setCurrencyCode(data.currencyCode || 'NGN');
    setNextCursor(data.pageInfo?.endCursor ?? null);
    setHasNextPage(Boolean(data.pageInfo?.hasNextPage));
-  } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load products.'); }
-  finally { setLoading(false); }
+  } catch (reason) { if (requestId === loadRequestRef.current) setError(reason instanceof Error ? reason.message : 'Could not load products.'); }
+  finally { if (requestId === loadRequestRef.current) setLoading(false); }
  }, [query, status]);
 
  useEffect(() => { void load(); }, [load]);
