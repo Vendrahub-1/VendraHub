@@ -138,15 +138,6 @@ const CUSTOMER_ORDERS_QUERY = `
   }
 `;
 
-async function runtimeEnv(name: string): Promise<string | undefined> {
-  try {
-    const { env } = await import("cloudflare:workers");
-    return (env as unknown as Record<string, string | undefined>)[name];
-  } catch {
-    return process.env[name];
-  }
-}
-
 function json(body: unknown, status = 200, isPrivate = false) {
   return NextResponse.json(body, {
     status,
