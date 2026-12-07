@@ -2,118 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { shopifyAdminGraphql } from "@/lib/shopify-admin";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/config";
+import { searchShopifyProducts, getShopifyProductByHandle, getShopifyProductsByIds } from "@/lib/shopify";
 import type { ShopifyWishlistProduct, StorefrontProduct } from "@/lib/shopify";
 
 export const dynamic = "force-dynamic";
 
-type AdminCatalogProduct = {
-  id: string; title: string; handle: string; description: string; status: string;
-  featuredMedia: { image: { url: string; altText: string | null } | null } | null;
-  priceRangeV2: { minVariantPrice: { amount: string; currencyCode: string } };
-  resourcePublicationsV2: { nodes: Array<{ isPublished: boolean; publication: { catalog: { title: string } | null } }> };
-  variants: { nodes: Array<{ id: string; title: string; availableForSale: boolean; price: string; selectedOptions: Array<{ name: string; value: string }> }> };
-};
-type AdminCatalogResponse = { shop: { currencyCode: string }; products: { nodes: AdminCatalogProduct[] } };
-type AdminCatalogNodesResponse = { shop: { currencyCode: string }; nodes: Array<AdminCatalogProduct | null> };
-
-const PUBLIC_PRODUCTS_QUERY = `
-  query VendraHubPublicProducts($first: Int!, $query: String!) {
-    shop { currencyCode }
-    products(first: $first, query: $query, sortKey: RELEVANCE) {
-      nodes {
-        id title handle description status
-        featuredMedia { ... on MediaImage { image { url altText } } }
-        priceRangeV2 { minVariantPrice { amount currencyCode } }
-        resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
-        variants(first: 100) {
-          nodes { id title availableForSale price selectedOptions { name value } }
-        }
-      }
-    }
-  }
-`;
-
-const PUBLIC_PRODUCTS_BY_IDS_QUERY = `
-  query VendraHubPublicProductsByIds($ids: [ID!]!) {
-    shop { currencyCode }
-    nodes(ids: $ids) {
-      ... on Product {
-        id title handle description status
-        featuredMedia { ... on MediaImage { image { url altText } } }
-        priceRangeV2 { minVariantPrice { amount currencyCode } }
-        resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
-        variants(first: 100) {
-          nodes { id title availableForSale price selectedOptions { name value } }
-        }
-      }
-    }
-  }
-`;
-
-function isOnlineStoreProduct(product: AdminCatalogProduct) {
-  return product.status === "ACTIVE" && product.resourcePublicationsV2.nodes.some(item =>
-    item.isPublished && /online store/i.test(item.publication.catalog?.title ?? "")
-  );
-}
-
-function toStorefrontProduct(product: AdminCatalogProduct, storeCurrency: string): StorefrontProduct {
-  const currencyCode = product.priceRangeV2.minVariantPrice.currencyCode || storeCurrency;
-  const variants = product.variants.nodes.map(variant => ({
-    id: variant.id,
-    title: variant.title,
-    availableForSale: variant.availableForSale,
-    price: variant.price,
-    currencyCode,
-    selectedOptions: variant.selectedOptions,
-  }));
-  const firstAvailable = variants.find(variant => variant.availableForSale) ?? variants[0];
-  return {
-    id: product.id,
-    title: product.title,
-    handle: product.handle,
-    description: product.description,
-    availableForSale: variants.some(variant => variant.availableForSale),
-    imageUrl: product.featuredMedia?.image?.url ?? null,
-    imageAlt: product.featuredMedia?.image?.altText ?? null,
-    price: firstAvailable?.price ?? product.priceRangeV2.minVariantPrice.amount,
-    currencyCode: firstAvailable?.currencyCode ?? currencyCode,
-    variantId: firstAvailable?.id ?? null,
-    variants,
-  };
-}
-
 async function getPublicProductsByIds(ids: string[]): Promise<ShopifyWishlistProduct[]> {
-  const data = await shopifyAdminGraphql<AdminCatalogNodesResponse>(PUBLIC_PRODUCTS_BY_IDS_QUERY, { ids });
-  return data.nodes.filter((node): node is AdminCatalogProduct => Boolean(node) && isOnlineStoreProduct(node as AdminCatalogProduct))
-    .map(product => ({
-      id: product.id,
-      title: product.title,
-      handle: product.handle,
-      imageUrl: product.featuredMedia?.image?.url ?? null,
-      imageAlt: product.featuredMedia?.image?.altText ?? null,
-    }));
+  return getShopifyProductsByIds(ids, false);
 }
 
 async function getPublicProducts(search: string, limit: number): Promise<StorefrontProduct[]> {
-  const searchParts = ["status:active", "published_status:published"];
-  if (search) searchParts.push(`title:*${search.replace(/[^\p{L}\p{N}\s-]/gu, " ")}*`);
-  const data = await shopifyAdminGraphql<AdminCatalogResponse>(PUBLIC_PRODUCTS_QUERY, {
-    first: limit,
-    query: searchParts.join(" "),
-  });
-  return data.products.nodes.filter(isOnlineStoreProduct).map(product => toStorefrontProduct(product, data.shop.currencyCode));
+  // Storefront tokenless access is sufficient for public, published catalogue data.
+  return searchShopifyProducts(search, limit, false);
 }
 
 async function getPublicProductByHandle(handle: string): Promise<StorefrontProduct | null> {
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(handle)) return null;
-  const data = await shopifyAdminGraphql<AdminCatalogResponse>(PUBLIC_PRODUCTS_QUERY, {
-    first: 1,
-    query: `status:active published_status:published handle:${handle}`,
-  });
-  const product = data.products.nodes.find(isOnlineStoreProduct);
-  return product ? toStorefrontProduct(product, data.shop.currencyCode) : null;
+  return getShopifyProductByHandle(handle, false);
 }
-
 
 type CustomerOrdersResponse = {
   orders: { nodes: Array<{
