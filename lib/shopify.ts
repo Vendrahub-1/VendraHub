@@ -1,5 +1,9 @@
 type StorefrontTokenCandidate = { token: string; header: string };
 
+export class ShopifyConfigurationError extends Error {
+  constructor() { super('Shopify catalog integration is not configured.'); this.name = 'ShopifyConfigurationError'; }
+}
+
 async function runtimeEnv(name: string): Promise<string | undefined> {
   try {
     const { env } = await import('cloudflare:workers');
@@ -22,7 +26,7 @@ async function getStorefrontConfig() {
   const configuredDomain = ((await runtimeEnv('SHOPIFY_STORE_URI_DOMAIN')) ?? (await runtimeEnv('SHOPIFY_STORE_DOMAIN')))?.trim();
   const domain = (configuredDomain ?? '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
-    throw new Error('SHOPIFY_STORE_URI_DOMAIN or SHOPIFY_STORE_DOMAIN must be set to the connected Shopify store domain.');
+    throw new ShopifyConfigurationError();
   }
   const tokens: StorefrontTokenCandidate[] = [
     { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
@@ -81,10 +85,6 @@ const PRODUCTS_QUERY = `
 
 function escapeShopifySearchQuery(value: string): string {
   return value.replace(/[\\:()]/g, (character) => "\\" + character);
-}
-
-export class ShopifyConfigurationError extends Error {
-  constructor() { super('Shopify catalog integration is not configured.'); this.name = 'ShopifyConfigurationError'; }
 }
 
 export async function searchShopifyProducts(search = '', limit = 20): Promise<StorefrontProduct[]> {
