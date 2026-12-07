@@ -1,5 +1,9 @@
 type StorefrontTokenCandidate = { token: string; header: string };
 
+export class ShopifyConfigurationError extends Error {
+  constructor() { super('Shopify catalog integration is not configured.'); this.name = 'ShopifyConfigurationError'; }
+}
+
 async function runtimeEnv(name: string): Promise<string | undefined> {
   try {
     const { env } = await import('cloudflare:workers');
@@ -22,7 +26,7 @@ async function getStorefrontConfig() {
   const configuredDomain = ((await runtimeEnv('SHOPIFY_STORE_URI_DOMAIN')) ?? (await runtimeEnv('SHOPIFY_STORE_DOMAIN')))?.trim();
   const domain = (configuredDomain ?? '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
-    throw new Error('SHOPIFY_STORE_URI_DOMAIN or SHOPIFY_STORE_DOMAIN must be set to the connected Shopify store domain.');
+    throw new ShopifyConfigurationError();
   }
   const tokens: StorefrontTokenCandidate[] = [
     { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
@@ -83,11 +87,7 @@ function escapeShopifySearchQuery(value: string): string {
   return value.replace(/[\\:()]/g, (character) => "\\" + character);
 }
 
-export class ShopifyConfigurationError extends Error {
-  constructor() { super('Shopify catalog integration is not configured.'); this.name = 'ShopifyConfigurationError'; }
-}
-
-export async function searchShopifyProducts(search = '', limit = 20): Promise<StorefrontProduct[]> {
+export async function searchShopifyProducts(search = '', limit = 20, allowAdminFallback = true): Promise<StorefrontProduct[]> {
   const config = await getStorefrontConfig();
   const boundedLimit = Math.min(Math.max(Math.floor(limit), 1), 100);
   const endpoint = `https://${config.domain}/api/${config.apiVersion}/graphql.json`;
@@ -123,6 +123,37 @@ export async function searchShopifyProducts(search = '', limit = 20): Promise<St
       };
     });
   }
+
+  // Shopify permits tokenless Storefront API access for public products and carts.
+  // Try it after configured tokens are rejected; no customer or admin data is exposed.
+  const publicResponse = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: PRODUCTS_QUERY, variables: { first: boundedLimit, query: search.trim() ? escapeShopifySearchQuery(search.trim().slice(0, 100)) : null } }),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (publicResponse.ok) {
+    const publicPayload = await publicResponse.json() as ShopifyProductsResponse;
+    if (publicPayload.errors?.length) throw new Error('Shopify tokenless Storefront API returned a GraphQL error.');
+    if (!publicPayload.data?.products) throw new Error('Shopify tokenless Storefront API returned an incomplete product response.');
+    return (publicPayload.data.products.nodes ?? []).map(product => {
+      const variants = product.variants.nodes.map(variant => ({
+        id: variant.id, title: variant.title, availableForSale: variant.availableForSale,
+        price: variant.price.amount, currencyCode: variant.price.currencyCode, selectedOptions: variant.selectedOptions,
+      }));
+      const firstAvailable = variants.find(variant => variant.availableForSale) ?? variants[0];
+      return {
+        id: product.id, title: product.title, handle: product.handle, description: product.description,
+        availableForSale: product.availableForSale, imageUrl: product.featuredImage?.url ?? null,
+        imageAlt: product.featuredImage?.altText ?? null,
+        price: firstAvailable?.price ?? product.priceRange.minVariantPrice.amount,
+        currencyCode: firstAvailable?.currencyCode ?? product.priceRange.minVariantPrice.currencyCode,
+        variantId: firstAvailable?.id ?? null, variants,
+      };
+    });
+  }
+  if (!allowAdminFallback) throw new Error(`Shopify Storefront API failed after tokenless access (${publicResponse.status}).`);
 
   const adminApiOrigin = (await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev';
   const adminCatalogUrl = new URL('/api/public/products', adminApiOrigin);
@@ -160,7 +191,7 @@ const PRODUCT_BY_HANDLE_QUERY = `
   }
 `;
 
-export async function getShopifyProductByHandle(handle: string): Promise<StorefrontProduct | null> {
+export async function getShopifyProductByHandle(handle: string, allowAdminFallback = true): Promise<StorefrontProduct | null> {
   const safeHandle = handle.trim().slice(0, 255);
   if (!/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(safeHandle)) return null;
   const config = await getStorefrontConfig();
@@ -218,6 +249,35 @@ export async function getShopifyProductByHandle(handle: string): Promise<Storefr
     };
   }
 
+  const publicResponse = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: PRODUCT_BY_HANDLE_QUERY, variables: { handle: safeHandle } }),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (publicResponse.ok) {
+    const publicPayload = await publicResponse.json() as ShopifyProductByHandleResponse;
+    if (publicPayload.errors?.length) throw new Error('Shopify tokenless product lookup returned a GraphQL error.');
+    if (!publicPayload.data || !('product' in publicPayload.data)) throw new Error('Shopify returned an incomplete product response.');
+    const product = publicPayload.data.product;
+    if (!product) return null;
+    const variants = product.variants.nodes.map(variant => ({
+      id: variant.id, title: variant.title, availableForSale: variant.availableForSale,
+      price: variant.price.amount, currencyCode: variant.price.currencyCode, selectedOptions: variant.selectedOptions,
+    }));
+    const firstAvailable = variants.find(variant => variant.availableForSale) ?? variants[0];
+    return {
+      id: product.id, title: product.title, handle: product.handle, description: product.description,
+      availableForSale: product.availableForSale, imageUrl: product.featuredImage?.url ?? null,
+      imageAlt: product.featuredImage?.altText ?? null,
+      price: firstAvailable?.price ?? product.priceRange.minVariantPrice.amount,
+      currencyCode: firstAvailable?.currencyCode ?? product.priceRange.minVariantPrice.currencyCode,
+      variantId: firstAvailable?.id ?? null, variants,
+    };
+  }
+  if (!allowAdminFallback) throw new Error(`Shopify tokenless product lookup failed (${publicResponse.status}).`);
+
   const adminApiOrigin = (await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev';
   const adminCatalogUrl = new URL('/api/public/products', adminApiOrigin);
   adminCatalogUrl.searchParams.set('handle', safeHandle);
@@ -256,7 +316,7 @@ const WISHLIST_PRODUCTS_QUERY = `
   }
 `;
 
-export async function getShopifyProductsByIds(ids: string[]): Promise<ShopifyWishlistProduct[]> {
+export async function getShopifyProductsByIds(ids: string[], allowAdminFallback = true): Promise<ShopifyWishlistProduct[]> {
   const safeIds = [...new Set(ids)].filter(id => /^gid:\/\/shopify\/Product\/\d+$/.test(id)).slice(0, 50);
   if (!safeIds.length) return [];
   const config = await getStorefrontConfig();
@@ -293,6 +353,24 @@ export async function getShopifyProductsByIds(ids: string[]): Promise<ShopifyWis
       imageAlt: product.featuredImage?.altText ?? null,
     }));
   }
+
+  const publicResponse = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: WISHLIST_PRODUCTS_QUERY, variables: { ids: safeIds } }),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (publicResponse.ok) {
+    const publicPayload = await publicResponse.json() as ShopifyWishlistProductsResponse;
+    if (publicPayload.errors?.length) throw new Error('Shopify tokenless wishlist lookup returned a GraphQL error.');
+    if (!publicPayload.data?.nodes) throw new Error('Shopify returned an incomplete wishlist product response.');
+    return publicPayload.data.nodes.filter((product): product is NonNullable<typeof product> => Boolean(product)).map(product => ({
+      id: product.id, title: product.title, handle: product.handle,
+      imageUrl: product.featuredImage?.url ?? null, imageAlt: product.featuredImage?.altText ?? null,
+    }));
+  }
+  if (!allowAdminFallback) throw new Error(`Shopify tokenless wishlist lookup failed (${publicResponse.status}).`);
 
   const adminApiOrigin = (await runtimeEnv('VENDRAHUB_ADMIN_API_URL')) ?? 'https://vendrahub.vendrahub.workers.dev';
   const adminCatalogUrl = new URL('/api/public/products', adminApiOrigin);

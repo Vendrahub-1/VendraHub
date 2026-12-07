@@ -55,7 +55,6 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     { token: privateToken1 ?? '', header: 'X-Shopify-Storefront-Access-Token' },
   ].filter((candidate): candidate is { token: string; header: string } => Boolean(candidate.token));
 
-  if (tokenCandidates.length === 0) throw new Error('Shopify Storefront API is not configured.');
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
     throw new Error('A cart must contain between 1 and 50 lines.');
   }
@@ -70,11 +69,13 @@ export async function createShopifyCheckout(lines: CartLine[]) {
   });
 
   let lastAuthStatus: number | null = null;
-  for (const candidate of tokenCandidates) {
+  // Storefront API permits public product/cart operations without a token.
+  // Keep that as the final attempt if every configured token is rejected.
+  for (const candidate of [...tokenCandidates, { token: '', header: '' }]) {
     const endpoint = `https://${shopifyDomain}/api/${version}/graphql.json`;
     const stockResponse = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', [candidate.header]: candidate.token },
+      headers: candidate.header ? { 'Content-Type': 'application/json', [candidate.header]: candidate.token } : { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: VARIANT_STOCK_QUERY, variables: { ids: normalized.map(line => line.merchandiseId) } }),
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
@@ -106,10 +107,10 @@ export async function createShopifyCheckout(lines: CartLine[]) {
 
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
+      headers: candidate.header ? {
         'Content-Type': 'application/json',
         [candidate.header]: candidate.token,
-      },
+      } : { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: CART_CREATE, variables: { input: { lines: normalized } } }),
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
@@ -145,5 +146,5 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     return { cartId: result.cart.id, checkoutUrl: checkout.toString() };
   }
 
-  throw new Error(`Shopify Storefront API rejected all configured tokens (${lastAuthStatus ?? 'unknown'}). Checkout was stopped because live stock could not be verified.`);
+  throw new Error(`Shopify Storefront API could not verify live stock after configured-token and tokenless attempts (${lastAuthStatus ?? 'unknown'}). Checkout was stopped.`);
 }

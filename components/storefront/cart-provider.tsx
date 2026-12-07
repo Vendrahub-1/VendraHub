@@ -72,7 +72,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems(current => {
       const existing = current.find(line => line.variantId === item.variantId);
       if (existing) return current.map(line => line.variantId === item.variantId
-        ? { ...line, quantity: Math.min(20, line.quantity + safeQuantity) }
+        ? { ...line, ...item, quantity: Math.min(20, line.quantity + safeQuantity) }
         : line);
       if (current.length >= 50) return current;
       return [...current, { ...item, quantity: safeQuantity }];
