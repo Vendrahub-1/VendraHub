@@ -171,16 +171,40 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  if (url.searchParams.get("resource") === "customer-orders") {
-    const [adminAccessToken, clientId, clientSecret] = await Promise.all([
-      runtimeEnv("SHOPIFY_ADMIN_ACCESS_TOKEN"),
-      runtimeEnv("SHOPIFY_CLIENT_ID"),
-      runtimeEnv("SHOPIFY_CLIENT_SECRET"),
-    ]);
-    if (!adminAccessToken?.trim() && (!clientId?.trim() || !clientSecret?.trim())) {
-      return json({ error: "Customer order history needs Shopify Admin API credentials on the customer Worker." }, 503, true);
-    }
+  const resource = url.searchParams.get("resource");
 
+  // Customer order history is served by the admin Worker through its service binding.
+  // The admin Worker validates the Supabase JWT again before querying Shopify.
+  if (resource === "customer-orders") {
+    const authorization = request.headers.get("authorization") ?? "";
+    const accessToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+    if (!accessToken) return json({ error: "Authentication required." }, 401, true);
+
+    try {
+      const { env } = await import("cloudflare:workers");
+      const adminWorker = (env as unknown as {
+        WORKER_SELF_REFERENCE?: { fetch: (request: Request) => Promise<Response> };
+      }).WORKER_SELF_REFERENCE;
+      if (!adminWorker) return json({ error: "Order history service is not configured." }, 503, true);
+
+      const internalUrl = new URL("https://vendrahub.internal/api/public/products");
+      internalUrl.searchParams.set("resource", "customer-orders-internal");
+      const internalResponse = await adminWorker.fetch(new Request(internalUrl, {
+        method: "GET",
+        headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+      }));
+      return new NextResponse(internalResponse.body, {
+        status: internalResponse.status,
+        headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
+      });
+    } catch (error) {
+      console.error("Customer order service forwarding failed:", error instanceof Error ? error.message : String(error));
+      return json({ error: "Order history is temporarily unavailable. Please try again later." }, 503, true);
+    }
+  }
+
+  // This branch runs only on the admin Worker, which owns the Shopify Admin credentials.
+  if (resource === "customer-orders-internal") {
     const authorization = request.headers.get("authorization") ?? "";
     const accessToken = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
     if (!accessToken) return json({ error: "Authentication required." }, 401, true);
