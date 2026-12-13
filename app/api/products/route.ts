@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
   const search = request.nextUrl.searchParams.get('q') ?? '';
   const rawLimit = Number(request.nextUrl.searchParams.get('limit') ?? '20');
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 20) : 20;
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.floor(rawLimit), 1), 100) : 20;
 
   try {
     const products = await searchShopifyProducts(search, limit);
