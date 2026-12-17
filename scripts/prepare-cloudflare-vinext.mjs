@@ -29,7 +29,7 @@ if (workerName === "vendrahub-customer") {
   config = ensureOnce(
     config,
     /IMAGES:\s*bindings\.images\(\),?/,
-    'SHOPIFY_STORE_URI_DOMAIN: bindings.text("vendrahub.myshopify.com"),',
+    'SHOPIFY_STORE_URI_DOMAIN: bindings.text("vendrahub-jwhcmopf.myshopify.com"),',
     "Images binding",
   );
 }
@@ -38,13 +38,13 @@ if (workerName === "vendrahub") {
   config = ensureOnce(
     config,
     /IMAGES:\s*bindings\.images\(\),?/,
-    'SHOPIFY_STORE_ADMIN_DOMAIN: bindings.text("vendrahub.myshopify.com"),',
+    'SHOPIFY_STORE_ADMIN_DOMAIN: bindings.text("vendrahub-jwhcmopf.myshopify.com"),',
     "Images binding",
   );
   config = ensureOnce(
     config,
     /IMAGES:\s*bindings\.images\(\),?/,
-    'SHOPIFY_STORE_URI_DOMAIN: bindings.text("vendrahub.myshopify.com"),',
+    'SHOPIFY_STORE_URI_DOMAIN: bindings.text("vendrahub-jwhcmopf.myshopify.com"),',
     "Images binding",
   );
 }
