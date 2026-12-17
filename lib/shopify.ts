@@ -14,10 +14,12 @@ async function runtimeEnv(name: string): Promise<string | undefined> {
 }
 
 async function getStorefrontConfig() {
-  const [apiVersion, publicToken, customerPrivateToken, privateToken, privateToken1] = await Promise.all([
+  const [apiVersion, publicToken2, publicToken, customerPrivateToken, privateToken2, privateToken, privateToken1] = await Promise.all([
     runtimeEnv('SHOPIFY_STOREFRONT_API_VERSION'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PUBLIC_TOKEN_2'),
     runtimeEnv('SHOPIFY_STOREFRONT_PUBLIC_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_customer_PRIVATE_TOKEN'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_2'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN1'),
   ]);
@@ -30,7 +32,9 @@ async function getStorefrontConfig() {
   }
   const tokens: StorefrontTokenCandidate[] = [
     { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
+    { token: publicToken2 ?? '', header: 'X-Shopify-Storefront-Access-Token' },
     { token: publicToken ?? '', header: 'X-Shopify-Storefront-Access-Token' },
+    { token: privateToken2 ?? '', header: 'Shopify-Storefront-Private-Token' },
     { token: privateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
     { token: privateToken1 ?? '', header: 'Shopify-Storefront-Private-Token' },
     { token: privateToken ?? '', header: 'X-Shopify-Storefront-Access-Token' },
