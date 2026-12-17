@@ -19,7 +19,7 @@ async function getStorefrontConfig() {
     runtimeEnv('SHOPIFY_STOREFRONT_PUBLIC_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_customer_PRIVATE_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
-    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN1'),
   ]);
   // Customer catalogue reads use the explicitly configured merchant store.
   // Never silently pin requests to a previous Shopify account.
