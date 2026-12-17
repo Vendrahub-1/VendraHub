@@ -37,7 +37,7 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     runtimeEnv('SHOPIFY_STOREFRONT_PUBLIC_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_customer_PRIVATE_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
-    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN_1'),
+    runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN1'),
   ]);
   // Resolve checkout against the same configured Shopify store used by the storefront and Admin API.
   const configuredDomain = (await runtimeEnv('SHOPIFY_STORE_DOMAIN'))?.trim();
