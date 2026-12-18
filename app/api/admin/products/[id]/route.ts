@@ -20,7 +20,7 @@ const PRODUCT_MIRROR_QUERY = `
 async function mirrorProduct(supabase: Parameters<typeof syncShopifyProductToSupabase>[0], id: string) {
  const data = await shopifyAdminGraphql<{ shop: { currencyCode: string }; product: Parameters<typeof syncShopifyProductToSupabase>[1] | null }>(PRODUCT_MIRROR_QUERY, { id });
  if (!data.product) throw new Error('Shopify product was not available for Supabase synchronisation.');
- await syncShopifyProductToSupabase(supabase, data.product, data.shop.currencyCode);
+ return await syncShopifyProductToSupabase(supabase, data.product, data.shop.currencyCode);
 }
 async function ownerSession() {
   return requireAdminOwner();
@@ -154,9 +154,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return json({ error: media.productUpdate.userErrors.map(item => item.message).join(' ') || 'Image addition failed; product and variant changes were rolled back.' }, 422);
    }
   }
-  await mirrorProduct(auth.supabase, id);
+  const mirroredProduct = await mirrorProduct(auth.supabase, id);
   await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: 'product.updated', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { title, variantCount: updates.length, imageAdded: Boolean(imageUrl) } });
-  return json({ product: updated.productUpdate.product, message: 'Product details and variant prices/SKUs saved.' });
+  return json({ product: mirroredProduct, message: 'Product details and variant prices/SKUs saved.', source: 'supabase_mirror' });
  } catch (error) {
   if (before && (productChanged || variantsChanged)) {
    try { await restore(); } catch {
