@@ -47,7 +47,7 @@ type ShopifyOrder = {
     displayName?: string | null;
     defaultEmailAddress?: { emailAddress: string | null } | null;
   } | null;
-  fulfillments?: { nodes: Array<{
+  fulfillments?: Array<{
     id: string;
     status?: string | null;
     displayStatus?: string | null;
@@ -58,7 +58,7 @@ type ShopifyOrder = {
     estimatedDeliveryAt?: string | null;
     trackingInfo?: Array<{ company?: string | null; number?: string | null; url?: string | null }>;
     fulfillmentLineItems?: { nodes: Array<{ id: string; quantity: number; lineItem: { id: string } }> };
-  }> };
+  }>;
   lineItems: { nodes: Array<{
     id: string;
     title: string;
