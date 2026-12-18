@@ -76,8 +76,12 @@ async function authorizeAdmin(req: Request): Promise<{ ok: true } | { ok: false;
 async function shopifyGraphQL(query: string, variables: Record<string, unknown> = {}) {
   let domain = Deno.env.get("SHOPIFY_STORE_DOMAIN")?.trim() ?? "";
   const staticToken = Deno.env.get("SHOPIFY_ADMIN_ACCESS_TOKEN")?.trim();
-  const clientId = Deno.env.get("SHOPIFY_CLIENT_ID")?.trim() || Deno.env.get("SHOPIFY_ADMIN_CLIENT_ID")?.trim();
-  const clientSecret = Deno.env.get("SHOPIFY_CLIENT_SECRET")?.trim() || Deno.env.get("SHOPIFY_ADMIN_CLIENT_SECRET")?.trim();
+  const clientId = Deno.env.get("SHOPIFY_CLIENT_ID_v2")?.trim()
+    || Deno.env.get("SHOPIFY_CLIENT_ID")?.trim()
+    || Deno.env.get("SHOPIFY_ADMIN_CLIENT_ID")?.trim();
+  const clientSecret = Deno.env.get("SHOPIFY_CLIENT_SECRET_v2")?.trim()
+    || Deno.env.get("SHOPIFY_CLIENT_SECRET")?.trim()
+    || Deno.env.get("SHOPIFY_ADMIN_CLIENT_SECRET")?.trim();
   const version = Deno.env.get("SHOPIFY_ADMIN_API_VERSION")?.trim() || "2026-10";
   domain = domain.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
   if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain) || (!staticToken && (!clientId || !clientSecret))) {
