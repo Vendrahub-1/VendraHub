@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
       .order('updated_at', { ascending: false })
       .range(offset, offset + 39);
     if (status === 'ACTIVE' || status === 'DRAFT' || status === 'ARCHIVED') query = query.eq('status', status.toLowerCase());
-    if (search) query = query.ilike('title', '%' + search.replace(/[\\\\%_]/g, ' ') + '%');
+    if (search) query = query.ilike('title', '%' + search + '%');
     const { data, count, error } = await query;
     if (error) throw new Error('Supabase product catalogue read failed: ' + error.message);
     const rows = data ?? [];
