@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000 || String(offset) !== after) return json({ error: 'Invalid product pagination cursor.' }, 400);
   try {
     let query = auth.supabase.from('products')
-      .select('shopify_payload,currency,status,title,updated_at,storefront_published', { count: 'exact' })
+      .select('id,shopify_product_gid,title,handle,description,vendor,product_type,currency,status,updated_at,storefront_published,markup_percent,shopify_payload,product_variants(id,shopify_variant_gid,title,price,currency,sku,supplier_sku,inventory_quantity,available_for_sale,shopify_payload),product_images(image_url,alt_text,position)', { count: 'exact' })
       .order('updated_at', { ascending: false })
       .range(offset, offset + 39);
     if (status === 'ACTIVE' || status === 'DRAFT' || status === 'ARCHIVED') query = query.eq('status', status.toLowerCase());
@@ -81,12 +81,42 @@ export async function GET(request: NextRequest) {
     if (error) throw new Error('Supabase product catalogue read failed: ' + error.message);
     const rows = data ?? [];
     const products = rows.map(row => {
-      const product = (row.shopify_payload ?? {}) as ProductNode;
+      const source = (row.shopify_payload ?? {}) as Partial<ProductNode>;
+      const variants = (row.product_variants ?? []).map(variant => {
+        const variantPayload = (variant.shopify_payload ?? {}) as Record<string, unknown>;
+        const selectedOptions = Array.isArray(variantPayload.selectedOptions) ? variantPayload.selectedOptions : [];
+        return {
+          id: variant.shopify_variant_gid ?? variant.id,
+          title: variant.title ?? 'Default',
+          price: String(variant.price ?? 0),
+          sku: variant.sku ?? variant.supplier_sku ?? (typeof variantPayload.sku === 'string' ? variantPayload.sku : null),
+          inventoryQuantity: variant.inventory_quantity ?? null,
+          availableForSale: variant.available_for_sale ?? ((variant.inventory_quantity ?? 0) > 0),
+          selectedOptions,
+        };
+      });
+      const images = [...(row.product_images ?? [])].sort((a, b) => a.position - b.position);
+      const firstImage = images[0];
+      const payloadImage = source.featuredMedia?.image ?? null;
+      const productId = row.shopify_product_gid ?? row.id;
       return {
-        ...product,
-        featuredImage: product.featuredMedia?.image ?? null,
+        ...source,
+        id: productId,
+        title: row.title,
+        handle: row.handle ?? source.handle ?? '',
+        descriptionHtml: row.description ?? source.descriptionHtml ?? '',
+        vendor: row.vendor ?? source.vendor ?? '—',
+        productType: row.product_type ?? source.productType ?? '',
+        status: String(row.status ?? 'draft').toUpperCase(),
+        tags: source.tags ?? [],
+        featuredImage: firstImage ? { url: firstImage.image_url, altText: firstImage.alt_text } : payloadImage,
+        media: source.media ?? { nodes: [] },
+        options: source.options ?? [],
+        variants: { nodes: variants },
         onlineStorePublished: row.storefront_published === true,
         storefrontPublished: row.storefront_published === true,
+        markupPercent: Number(row.markup_percent ?? 30),
+        supplierCurrency: row.currency ?? 'USD',
       };
     });
     const hasNextPage = offset + rows.length < (count ?? 0);
@@ -151,7 +181,7 @@ export async function POST(request: NextRequest) {
   let createdProductId: string | null = null;
   try {
     const created = await shopifyAdminGraphql<{ productCreate: { product: { id: string; title: string; status: string; variants: { nodes: Array<{ id: string }> } } | null; userErrors: Array<{ field: string[] | null; message: string }> } }>(CREATE_MUTATION, {
-      product: { title: input.title, descriptionHtml: input.description, vendor: input.vendor, productType: input.productType, tags: input.tags, status: 'DRAFT' },
+      product: { title: input.title, descriptionHtml: input.description, vendor: input.vendor, productType: input.productType, tags: input.tags, status: 'ACTIVE' },
     });
     const result = created.productCreate;
     if (result.userErrors.length || !result.product) return json({ error: result.userErrors.map(item => item.message).join(' ') || 'Shopify did not create the product.' }, 422);
@@ -182,18 +212,18 @@ export async function POST(request: NextRequest) {
       }
     }
     const mirror = await shopifyAdminGraphql<{ shop: { currencyCode: string }; product: ProductNode | null }>(PRODUCT_MIRROR_QUERY, { id: result.product.id });
-    if (!mirror.product) return json({ error: 'Shopify created the draft, but it could not be loaded into the Supabase catalogue mirror. Refresh the product sync before retrying.', partial: true, productId: result.product.id }, 502);
+    if (!mirror.product) return json({ error: 'Shopify created the product, but it could not be loaded into the Supabase catalogue mirror. Refresh the product sync before retrying.', partial: true, productId: result.product.id }, 502);
     const mirroredProduct = await syncShopifyProductToSupabase(auth.supabase, mirror.product, mirror.shop.currencyCode);
-    await recordAudit(auth.supabase, auth.user.id, 'product.created_draft', result.product.id, { title: input.title, supabaseMirrored: true });
+    await recordAudit(auth.supabase, auth.user.id, 'product.created', result.product.id, { title: input.title, supabaseMirrored: true });
     createdProductId = null;
-    return json({ product: mirroredProduct, message: 'Product created as a draft. Review it and publish when ready.', source: 'supabase_mirror' }, 201);
+    return json({ product: mirroredProduct, message: 'Product created and mirrored to Supabase. Active USD products are automatically published to VendraHub.', source: 'supabase_mirror' }, 201);
   } catch (error) {
     if (createdProductId) {
       try {
         const rollback = await shopifyAdminGraphql<{ productDelete: { deletedProductId: string | null; userErrors: Array<{ message: string }> } }>(DELETE_CREATED_PRODUCT, { id: createdProductId });
-        if (rollback.productDelete.userErrors.length || !rollback.productDelete.deletedProductId) return json({ error: 'Product creation failed after Shopify created a draft, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
+        if (rollback.productDelete.userErrors.length || !rollback.productDelete.deletedProductId) return json({ error: 'Product creation failed after Shopify created a product, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
       } catch {
-        return json({ error: 'Product creation failed after Shopify created a draft, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
+        return json({ error: 'Product creation failed after Shopify created a product, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
       }
     }
     console.error('Shopify product create failed:', error instanceof Error ? error.message : String(error));

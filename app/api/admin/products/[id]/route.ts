@@ -27,7 +27,7 @@ async function ownerSession() {
 }
 type ProductInput = {
  title?: string; description?: string; vendor?: string; productType?: string; tags?: string[];
- price?: string | number; sku?: string; imageUrl?: string;
+ price?: string | number; sku?: string; imageUrl?: string; markupPercent?: number;
  variants?: Array<{ id: string; price: string | number; sku?: string }>;
 };
 type ShopifyProduct = { id: string; title: string; status: string; variants: { nodes: Array<{ id: string }> } };
@@ -64,7 +64,6 @@ const ADD_MEDIA = `
    userErrors { field message }
   }
  }`;
-const PUBLISH_QUERY = `query VendraHubPublications { publications(first: 20) { nodes { id catalog { title } } } }`;
 const ACTIVATE_MUTATION = `
  mutation VendraHubActivateProduct($product: ProductUpdateInput!) {
   productUpdate(product: $product) { product { id status } userErrors { field message } }
@@ -91,6 +90,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
  const price = Number(input.price);
  const sku = typeof input.sku === 'string' ? input.sku.trim() : '';
  const imageUrl = typeof input.imageUrl === 'string' ? input.imageUrl.trim() : '';
+ const markupPercent = input.markupPercent === undefined ? undefined : Number(input.markupPercent);
+ if (markupPercent !== undefined && (!Number.isFinite(markupPercent) || markupPercent < 30 || markupPercent > 40)) return json({ error: 'VendraHub markup must be between 30% and 40%.' }, 400);
  if (title.length < 2 || title.length > 255 || description.length > 10000 || vendor.length > 255 || productType.length > 255) return json({ error: 'Check the product title, description, vendor and product type.' }, 400);
  if (!Array.isArray(input.variants) && (!Number.isFinite(price) || price < 0 || price > 1000000000 || sku.length > 100)) return json({ error: 'Enter a valid non-negative price and SKU.' }, 400);
  if (imageUrl) { try { if (new URL(imageUrl).protocol !== 'https:') throw new Error(); } catch { return json({ error: 'Product image must be a valid HTTPS URL.' }, 400); } }
@@ -155,6 +156,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
    }
   }
   const mirroredProduct = await mirrorProduct(auth.supabase, id);
+  if (markupPercent !== undefined) {
+   const { error: markupError } = await auth.supabase.from('products').update({ markup_percent: markupPercent }).eq('shopify_product_gid', id);
+   if (markupError) throw new Error('Product details were saved, but the VendraHub markup could not be saved. Refresh and retry the markup change.');
+  }
   await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: 'product.updated', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { title, variantCount: updates.length, imageAdded: Boolean(imageUrl) } });
   return json({ product: mirroredProduct, message: 'Product details and variant prices/SKUs saved.', source: 'supabase_mirror' });
  } catch (error) {
@@ -223,58 +228,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
  }
  if (action !== 'publish' && action !== 'unpublish') return json({ error: 'Unsupported product action.' }, 400);
- if (action === 'unpublish') {
-  const hidden = await auth.supabase.from('products')
-   .update({ storefront_published: false, updated_at: new Date().toISOString() })
-   .eq('shopify_product_gid', id)
-   .select('id')
-   .maybeSingle();
-  if (hidden.error || !hidden.data) return json({ error: 'Could not safely hide this product in Supabase. Shopify publication was not changed.' }, 503);
+ const product = await auth.supabase.from('products')
+  .select('id,status,currency')
+  .eq('shopify_product_gid', id)
+  .maybeSingle();
+ if (product.error || !product.data) return json({ error: 'Product was not found in the Supabase catalogue.' }, 404);
+ if (action === 'publish' && (product.data.status !== 'active' || product.data.currency !== 'USD')) {
+  return json({ error: 'Only active products with verified USD supplier prices can be published to the VendraHub storefront.' }, 409);
  }
- try {
-  const publications = await shopifyAdminGraphql<{ publications: { nodes: Array<{ id: string; catalog: { title: string } | null }> } }>(PUBLISH_QUERY);
-  const publication = publications.publications.nodes.find(item => /online store/i.test(item.catalog?.title ?? '')) ?? publications.publications.nodes.find(item => /online/i.test(item.catalog?.title ?? ''));
-  if (!publication) return json({ error: 'The Shopify Online Store sales channel publication was not found. Connect the Online Store channel first.' }, 409);
-  let previousStatus: string | null = null;
-  if (action === 'publish') {
-   const current = await shopifyAdminGraphql<{ product: { status: string } | null }>(`query VendraHubProductStatus($id: ID!) { product(id: $id) { status } }`, { id });
-   if (!current.product) return json({ error: 'Product was not found.' }, 404);
-   previousStatus = current.product.status;
-   const activated = await shopifyAdminGraphql<{ productUpdate: { userErrors: Array<{ message: string }> } }>(ACTIVATE_MUTATION, { product: { id, status: 'ACTIVE' } });
-   if (activated.productUpdate.userErrors.length) return json({ error: activated.productUpdate.userErrors.map(item => item.message).join(' ') }, 422);
-  }
-  const mutation = action === 'publish' ? PUBLISH_MUTATION : UNPUBLISH_MUTATION;
-  const key = action === 'publish' ? 'publishablePublish' : 'publishableUnpublish';
-  const result = await shopifyAdminGraphql<Record<string, { userErrors: Array<{ message: string }> }>>(mutation, { id, input: [{ publicationId: publication.id }] });
-  const errors = result[key]?.userErrors ?? [];
-  if (errors.length) {
-   if (action === 'publish' && previousStatus && previousStatus !== 'ACTIVE') {
-    const restored = await shopifyAdminGraphql<{ productUpdate: { userErrors: Array<{ message: string }> } }>(ACTIVATE_MUTATION, { product: { id, status: previousStatus } });
-    if (restored.productUpdate.userErrors.length) return json({ error: 'Publishing failed and the previous product status could not be restored. Inspect the product in Shopify.', partial: true }, 502);
-   }
-   return json({ error: errors.map(item => item.message).join(' ') }, 422);
-  }
-  await mirrorProduct(auth.supabase, id);
-  const visibility = await auth.supabase.from('products')
-   .update({ storefront_published: action === 'publish', updated_at: new Date().toISOString() })
-   .eq('shopify_product_gid', id)
-   .select('id')
-   .maybeSingle();
-  if (visibility.error || !visibility.data) {
-   if (action === 'publish') {
-    try {
-     await shopifyAdminGraphql(UNPUBLISH_MUTATION, { id, input: [{ publicationId: publication.id }] });
-    } catch (rollbackError) {
-     console.error('Shopify unpublish rollback failed after Supabase visibility write failed:', rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
-    }
-   }
-   return json({ error: 'Shopify publication changed, but Supabase storefront approval could not be saved. The product remains hidden in VendraHub until the approval state is repaired.', partial: true }, 502);
-  }
-  const audit = await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: action === 'publish' ? 'product.published' : 'product.unpublished', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { publication: publication.catalog?.title ?? 'Online Store', storefrontPublished: action === 'publish' } });
-  if (audit.error) console.error('Product publication audit event failed:', audit.error.message);
-  return json({ success: true, storefrontPublished: action === 'publish', source: 'supabase', message: action === 'publish' ? 'Product approved and published to the VendraHub storefront.' : 'Product removed from the VendraHub storefront.' });
- } catch (error) {
-  console.error('Shopify product publication failed:', error instanceof Error ? error.message : String(error));
-  return json({ error: 'Shopify could not change the product publication. Verify product publish permissions.' }, 502);
- }
+ const visibility = await auth.supabase.from('products')
+  .update({ storefront_published: action === 'publish', updated_at: new Date().toISOString() })
+  .eq('shopify_product_gid', id)
+  .select('id')
+  .maybeSingle();
+ if (visibility.error || !visibility.data) return json({ error: 'Could not update VendraHub storefront visibility.' }, 503);
+ const audit = await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: action === 'publish' ? 'product.published' : 'product.unpublished', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { storefrontPublished: action === 'publish', supplierProductDeleted: false, shopifyPublicationChanged: false } });
+ if (audit.error) console.error('Product visibility audit event failed:', audit.error.message);
+ return json({ success: true, storefrontPublished: action === 'publish', source: 'supabase', message: action === 'publish' ? 'Product published to the VendraHub storefront.' : 'Product removed from the VendraHub storefront. The original Shopify supplier product was left unchanged.' });
 }

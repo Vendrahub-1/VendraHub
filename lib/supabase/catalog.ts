@@ -29,6 +29,7 @@ type CatalogRow = {
   description: string | null;
   status: string;
   currency: string | null;
+  markup_percent: number | string | null;
   shopify_payload: Record<string, unknown> | null;
   product_variants: Array<{
     shopify_variant_gid: string;
@@ -45,6 +46,7 @@ type CatalogRow = {
 function mapProduct(row: CatalogRow): SupabaseCatalogProduct {
   const payload = row.shopify_payload ?? {};
   const rawVariants = row.product_variants ?? [];
+  const markupPercent = Math.min(40, Math.max(30, Number(row.markup_percent ?? 30)));
   const variants = rawVariants.map((variant) => {
     const source = variant.shopify_payload ?? {};
     const selected = Array.isArray(source.selectedOptions) ? source.selectedOptions : [];
@@ -52,7 +54,7 @@ function mapProduct(row: CatalogRow): SupabaseCatalogProduct {
       id: variant.shopify_variant_gid,
       title: variant.title,
       availableForSale: variant.available_for_sale ?? (variant.inventory_quantity ?? 0) > 0,
-      price: String(variant.price ?? 0),
+      price: String(Number(variant.price ?? 0) * ((variant.currency ?? row.currency ?? 'USD') === 'USD' ? (1 + markupPercent / 100) : 1)),
       currencyCode: variant.currency ?? row.currency ?? 'USD',
       selectedOptions: selected.filter((item): item is { name: string; value: string } =>
         Boolean(item && typeof item === 'object' && typeof (item as {name?:unknown}).name === 'string' && typeof (item as {value?:unknown}).value === 'string')
@@ -81,7 +83,7 @@ function mapProduct(row: CatalogRow): SupabaseCatalogProduct {
   };
 }
 
-const CATALOG_SELECT = 'shopify_product_gid,title,handle,description,status,currency,shopify_payload,product_variants(shopify_variant_gid,title,price,currency,inventory_quantity,available_for_sale,shopify_payload),product_images(image_url,alt_text,position)';
+const CATALOG_SELECT = 'shopify_product_gid,title,handle,description,status,currency,markup_percent,shopify_payload,product_variants(shopify_variant_gid,title,price,currency,inventory_quantity,available_for_sale,shopify_payload),product_images(image_url,alt_text,position)';
 
 export async function listSupabaseCatalogProducts(search = '', limit = 100): Promise<SupabaseCatalogProduct[]> {
   const supabase = await createClient();

@@ -94,6 +94,13 @@ export async function syncShopifyProductToSupabase(
   product: ShopifyProduct,
   currencyCode: string,
 ) {
+  const existingProduct = await supabase.from('products')
+    .select('storefront_published')
+    .eq('shopify_product_gid', product.id)
+    .maybeSingle();
+  throwDbError('existing product visibility read', existingProduct.error);
+  const isNewProduct = !existingProduct.data;
+  const shouldAutoPublish = isNewProduct && String(product.status).toLowerCase() === 'active' && currencyCode === 'USD';
   const productResult = await supabase.from('products').upsert({
     shopify_product_gid: product.id,
     title: product.title,
@@ -103,6 +110,7 @@ export async function syncShopifyProductToSupabase(
     product_type: product.productType ?? null,
     status: String(product.status).toLowerCase(),
     currency: currencyCode,
+    ...(isNewProduct ? { storefront_published: shouldAutoPublish } : {}),
     synced_at: new Date().toISOString(),
     shopify_payload: product,
   }, { onConflict: 'shopify_product_gid' }).select('id,shopify_payload').single();
