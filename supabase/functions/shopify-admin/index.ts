@@ -44,8 +44,9 @@ async function authorizeAdmin(req: Request): Promise<{ ok: true } | { ok: false;
   const claims = readClaims(req);
   if (!claims) return { ok: false, status: 401, error: "unauthorized" };
   const email = String(claims.email ?? "").toLowerCase();
-  const verified = claims.email_verified === true || claims.email_verified === "true";
-  if (email !== "vendrahub@hotmail.com" || !verified || claims.aal !== "aal2") {
+  // The Next.js owner gate verifies email_confirmed_at and MFA before forwarding.
+  // Supabase access tokens do not consistently include an email_verified claim.
+  if (email !== "vendrahub@hotmail.com" || claims.aal !== "aal2") {
     return { ok: false, status: 403, error: "admin_aal2_required" };
   }
 
