@@ -203,7 +203,7 @@ export default function ProductsManager() {
   <div className="admin-metrics">
    <article className="metric-card"><span>Products shown</span><strong>{products.length}</strong><small>Current Supabase result page</small></article>
    <article className="metric-card"><span>Published in results</span><strong>{activeCount}</strong><small>Admin-approved for the customer storefront</small></article>
-   <article className="metric-card"><span>Drafts in results</span><strong>{products.filter(product => product.status === 'DRAFT').length}</strong><small>Not yet published</small></article>
+   <article className="metric-card"><span>Hidden in storefront</span><strong>{products.filter(product => !product.onlineStorePublished).length}</strong><small>Approve publication in the admin to make visible</small></article>
    <article className="metric-card"><span>Catalogue source</span><strong>Supabase</strong><small>Synced from Shopify</small></article>
   </div>
   <div className="admin-card admin-products-toolbar">
