@@ -32,12 +32,8 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN'),
     runtimeEnv('SHOPIFY_STOREFRONT_PRIVATE_TOKEN1'),
   ]);
-  // Resolve checkout against the same configured Shopify store used by the storefront and Admin API.
-  const configuredDomain = ((await runtimeEnv('SHOPIFY_STORE_URI_DOMAIN')) ?? (await runtimeEnv('SHOPIFY_STORE_DOMAIN')))?.trim();
-  const shopifyDomain = (configuredDomain ?? '').replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
-  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopifyDomain)) {
-    throw new Error('SHOPIFY_STORE_DOMAIN must be set to the connected Shopify store domain.');
-  }
+  // Pin checkout requests to the verified VendraHub store; do not build outbound hosts from environment input.
+  const shopifyDomain = 'vendrahub-jwhcmopf.myshopify.com';
   const version = apiVersion || '2026-10';
   const tokenCandidates = [
     { token: customerPrivateToken ?? '', header: 'Shopify-Storefront-Private-Token' },
@@ -123,7 +119,7 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     if (!result?.cart?.checkoutUrl) throw new Error('Shopify did not return a checkout URL.');
 
     const checkout = new URL(result.cart.checkoutUrl);
-    if (checkout.protocol !== 'https:' || !checkout.hostname.endsWith('.myshopify.com')) {
+    if (checkout.protocol !== 'https:' || !checkout.hostname === shopifyDomain) {
       throw new Error('Shopify returned an unexpected checkout destination.');
     }
     return { cartId: result.cart.id, checkoutUrl: checkout.toString() };
