@@ -44,8 +44,9 @@ async function authorizeAdmin(req: Request): Promise<{ ok: true } | { ok: false;
   const claims = readClaims(req);
   if (!claims) return { ok: false, status: 401, error: "unauthorized" };
   const email = String(claims.email ?? "").toLowerCase();
-  const verified = claims.email_verified === true || claims.email_verified === "true";
-  if (email !== "vendrahub@hotmail.com" || !verified || claims.aal !== "aal2") {
+  // The Next.js owner gate verifies email_confirmed_at and MFA before forwarding.
+  // Supabase access tokens do not consistently include an email_verified claim.
+  if (email !== "vendrahub@hotmail.com" || claims.aal !== "aal2") {
     return { ok: false, status: 403, error: "admin_aal2_required" };
   }
 
@@ -74,13 +75,22 @@ async function authorizeAdmin(req: Request): Promise<{ ok: true } | { ok: false;
 }
 
 async function shopifyGraphQL(query: string, variables: Record<string, unknown> = {}) {
-  let domain = Deno.env.get("SHOPIFY_STORE_DOMAIN")?.trim() ?? "";
+  const configuredDomain = (Deno.env.get("SHOPIFY_STORE_DOMAIN")?.trim() ?? "")
+    .replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
+  // Pin outbound Shopify requests to this store to prevent environment-driven SSRF.
+  if (configuredDomain !== "vendrahub-jwhcmopf.myshopify.com") {
+    return { ok: false as const, status: 503, error: "shopify_admin_configuration_missing" };
+  }
+  const domain = "vendrahub-jwhcmopf.myshopify.com";
   const staticToken = Deno.env.get("SHOPIFY_ADMIN_ACCESS_TOKEN")?.trim();
-  const clientId = Deno.env.get("SHOPIFY_CLIENT_ID")?.trim() || Deno.env.get("SHOPIFY_ADMIN_CLIENT_ID")?.trim();
-  const clientSecret = Deno.env.get("SHOPIFY_CLIENT_SECRET")?.trim() || Deno.env.get("SHOPIFY_ADMIN_CLIENT_SECRET")?.trim();
+  const clientId = Deno.env.get("SHOPIFY_CLIENT_ID_v2")?.trim()
+    || Deno.env.get("SHOPIFY_CLIENT_ID")?.trim()
+    || Deno.env.get("SHOPIFY_ADMIN_CLIENT_ID")?.trim();
+  const clientSecret = Deno.env.get("SHOPIFY_CLIENT_SECRET_v2")?.trim()
+    || Deno.env.get("SHOPIFY_CLIENT_SECRET")?.trim()
+    || Deno.env.get("SHOPIFY_ADMIN_CLIENT_SECRET")?.trim();
   const version = Deno.env.get("SHOPIFY_ADMIN_API_VERSION")?.trim() || "2026-10";
-  domain = domain.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain) || (!staticToken && (!clientId || !clientSecret))) {
+  if (!staticToken && (!clientId || !clientSecret)) {
     return { ok: false as const, status: 503, error: "shopify_admin_configuration_missing" };
   }
   let token = staticToken ?? "";
@@ -94,7 +104,15 @@ async function shopifyGraphQL(query: string, variables: Record<string, unknown> 
       });
       const tokenPayload = await tokenResponse.json().catch(() => ({}));
       if (!tokenResponse.ok || typeof tokenPayload?.access_token !== "string") {
-        return { ok: false as const, status: 503, error: "shopify_admin_token_exchange_failed", provider_status: tokenResponse.status };
+        const providerError = String(tokenPayload?.error ?? "unknown").slice(0, 80);
+        const providerMessage = String(tokenPayload?.error_description ?? tokenPayload?.error ?? "Shopify token exchange was rejected.")
+          .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, "[REDACTED_TOKEN]")
+          .replace(/[\\r\\n]+/g, " ")
+          .slice(0, 180);
+        return {
+          ok: false as const, status: 503, error: "shopify_admin_token_exchange_failed",
+          provider_status: tokenResponse.status, provider_error: providerError, provider_message: providerMessage,
+        };
       }
       token = tokenPayload.access_token;
     }
@@ -187,6 +205,17 @@ Deno.serve(async (req: Request) => {
     body = await req.json();
   } catch {
     return json({ ok: false, error: "invalid_json" }, 400);
+  }
+
+  if (action === "graphql") {
+    if (typeof body.query !== "string" || body.query.length < 1 || body.query.length > 50000) {
+      return json({ ok: false, error: "invalid_graphql_query" }, 400);
+    }
+    const variables = body.variables && typeof body.variables === "object" && !Array.isArray(body.variables)
+      ? body.variables as Record<string, unknown>
+      : {};
+    const result = await shopifyGraphQL(body.query, variables);
+    return result.ok ? json({ ok: true, data: result.data }) : json(result, result.status);
   }
 
   if (action === "product_create_draft") {

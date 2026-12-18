@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { shopifyAdminGraphql } from '@/lib/shopify-admin';
+import { shopifyAdminGraphql } from '@/lib/shopify-admin-supabase';
 import { syncShopifyProductToSupabase } from '@/lib/shopify-sync';
 import { jsonResponse as json, requireAdminOwner as requireOwner } from '@/lib/admin/owner-auth';
 

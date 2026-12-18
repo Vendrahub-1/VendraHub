@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { shopifyAdminGraphql } from '@/lib/shopify-admin';
+import { shopifyAdminGraphql } from '@/lib/shopify-admin-supabase';
 import { requireAdminOwner } from '@/lib/admin/owner-auth';
 import { syncShopifyProductToSupabase } from '@/lib/shopify-sync';
 
@@ -223,6 +223,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
  }
  if (action !== 'publish' && action !== 'unpublish') return json({ error: 'Unsupported product action.' }, 400);
+ if (action === 'unpublish') {
+  const hidden = await auth.supabase.from('products')
+   .update({ storefront_published: false, updated_at: new Date().toISOString() })
+   .eq('shopify_product_gid', id)
+   .select('id')
+   .maybeSingle();
+  if (hidden.error || !hidden.data) return json({ error: 'Could not safely hide this product in Supabase. Shopify publication was not changed.' }, 503);
+ }
  try {
   const publications = await shopifyAdminGraphql<{ publications: { nodes: Array<{ id: string; catalog: { title: string } | null }> } }>(PUBLISH_QUERY);
   const publication = publications.publications.nodes.find(item => /online store/i.test(item.catalog?.title ?? '')) ?? publications.publications.nodes.find(item => /online/i.test(item.catalog?.title ?? ''));
@@ -247,8 +255,24 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
    return json({ error: errors.map(item => item.message).join(' ') }, 422);
   }
   await mirrorProduct(auth.supabase, id);
-  await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: action === 'publish' ? 'product.published' : 'product.unpublished', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { publication: publication.catalog?.title ?? 'Online Store' } });
-  return json({ success: true, message: action === 'publish' ? 'Product published to the Online Store channel.' : 'Product unpublished from the Online Store channel.' });
+  const visibility = await auth.supabase.from('products')
+   .update({ storefront_published: action === 'publish', updated_at: new Date().toISOString() })
+   .eq('shopify_product_gid', id)
+   .select('id')
+   .maybeSingle();
+  if (visibility.error || !visibility.data) {
+   if (action === 'publish') {
+    try {
+     await shopifyAdminGraphql(UNPUBLISH_MUTATION, { id, input: [{ publicationId: publication.id }] });
+    } catch (rollbackError) {
+     console.error('Shopify unpublish rollback failed after Supabase visibility write failed:', rollbackError instanceof Error ? rollbackError.message : String(rollbackError));
+    }
+   }
+   return json({ error: 'Shopify publication changed, but Supabase storefront approval could not be saved. The product remains hidden in VendraHub until the approval state is repaired.', partial: true }, 502);
+  }
+  const audit = await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: action === 'publish' ? 'product.published' : 'product.unpublished', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { publication: publication.catalog?.title ?? 'Online Store', storefrontPublished: action === 'publish' } });
+  if (audit.error) console.error('Product publication audit event failed:', audit.error.message);
+  return json({ success: true, storefrontPublished: action === 'publish', source: 'supabase', message: action === 'publish' ? 'Product approved and published to the VendraHub storefront.' : 'Product removed from the VendraHub storefront.' });
  } catch (error) {
   console.error('Shopify product publication failed:', error instanceof Error ? error.message : String(error));
   return json({ error: 'Shopify could not change the product publication. Verify product publish permissions.' }, 502);

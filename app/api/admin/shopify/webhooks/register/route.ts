@@ -1,4 +1,4 @@
-import { shopifyAdminGraphql } from '@/lib/shopify-admin';
+import { shopifyAdminGraphql } from '@/lib/shopify-admin-supabase';
 import { jsonResponse, requireAdminOwner } from '@/lib/admin/owner-auth';
 
 export const dynamic = 'force-dynamic';

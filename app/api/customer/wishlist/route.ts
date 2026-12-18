@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { getShopifyProductsByIds } from '@/lib/shopify';
+import { getSupabaseCatalogProductsByIds } from '@/lib/supabase/catalog';
 
 export const dynamic = 'force-dynamic';
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -10,11 +10,11 @@ export async function GET() {
   if (!user) return json({ error: 'Authentication required.' }, 401);
   const { data, error } = await supabase.from('wishlist_items').select('id,shopify_product_gid,created_at').eq('user_id', user.id).order('created_at', { ascending: false });
   if (error) return json({ error: 'Could not load wishlist.' }, 500);
-  let products: Awaited<ReturnType<typeof getShopifyProductsByIds>> = [];
+  let products: Awaited<ReturnType<typeof getSupabaseCatalogProductsByIds>> = [];
   try {
-    products = await getShopifyProductsByIds(data.map(item => item.shopify_product_gid));
+    products = await getSupabaseCatalogProductsByIds(data.map(item => item.shopify_product_gid));
   } catch (reason) {
-    console.warn('Wishlist product details are temporarily unavailable:', reason instanceof Error ? reason.message : String(reason));
+    console.warn('Supabase wishlist product details are temporarily unavailable:', reason instanceof Error ? reason.message : String(reason));
   }
   const productById = new Map(products.map(product => [product.id, product]));
   return json({ items: data.map(item => ({ ...item, product: productById.get(item.shopify_product_gid) ?? null })) });

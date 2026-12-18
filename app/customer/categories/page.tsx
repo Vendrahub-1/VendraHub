@@ -1,7 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import CustomerBottomNav from '@/components/storefront/customer-bottom-nav';
-import { searchShopifyProducts, ShopifyConfigurationError } from '@/lib/shopify';
+import { listSupabaseCatalogProducts } from '@/lib/supabase/catalog';
 
 export const dynamic = 'force-dynamic';
 type CustomerCategoriesProps = { searchParams: Promise<{ q?: string }> };
@@ -18,10 +18,10 @@ const categories = [
 export default async function CustomerCategoriesPage({ searchParams }: CustomerCategoriesProps) {
   const params = await searchParams;
   const query = typeof params.q === 'string' ? params.q.trim().slice(0, 100) : '';
-  let products: Awaited<ReturnType<typeof searchShopifyProducts>> = [];
+  let products: Awaited<ReturnType<typeof listSupabaseCatalogProducts>> = [];
   let unavailable = false;
-  try { products = await searchShopifyProducts(query, 20); }
-  catch (error) { if (!(error instanceof ShopifyConfigurationError)) unavailable = true; }
+  try { products = await listSupabaseCatalogProducts(query, 20); }
+  catch { unavailable = true; }
   return (
     <main className="vh-store">
       <header className="vh-store-header">
@@ -38,7 +38,7 @@ export default async function CustomerCategoriesPage({ searchParams }: CustomerC
       </section>
       <section id="collection" className="vh-collection vh-category-live">
         <div className="vh-collection-heading">
-          <div><p className="vh-overline">LIVE SHOPIFY CATALOGUE</p><h2>{query ? `Results for “${query}”` : 'Available now'}</h2><p>{query ? 'Matching products from the live VendraHub catalogue.' : 'Live product information from the VendraHub store.'}</p></div>
+          <div><p className="vh-overline">VENDRAHUB CATALOGUE</p><h2>{query ? `Results for “${query}”` : 'Available now'}</h2><p>{query ? 'Matching products from the Supabase catalogue.' : 'Product information served from the Supabase catalogue.'}</p></div>
           <form action="/customer/categories" method="get" className="vh-search">
             <label className="vh-visually-hidden" htmlFor="category-search">Search products</label>
             <input id="category-search" name="q" type="search" defaultValue={query} maxLength={100} placeholder="Search products..." />
@@ -46,7 +46,7 @@ export default async function CustomerCategoriesPage({ searchParams }: CustomerC
           </form>
         </div>
         {query && <p><Link className="vh-back-link" href="/customer/categories#collection">← View all products</Link></p>}
-        {unavailable && <div className="vh-store-message" role="status">The live catalogue is temporarily unavailable. Please try again shortly.</div>}
+        {unavailable && <div className="vh-store-message" role="status">The catalogue is temporarily unavailable. Please try again shortly.</div>}
         {!unavailable && products.length === 0 && <div className="vh-store-message">{query ? 'No matching products were found. Try another search or browse all products.' : 'No active products are available right now.'}</div>}
         <div className="vh-product-grid">{products.map((product,index)=><article key={product.id} className="vh-product-card">
           <Link href={`/customer/products/${encodeURIComponent(product.handle)}`} className="vh-product-card-link">

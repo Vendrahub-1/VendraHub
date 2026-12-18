@@ -85,35 +85,53 @@ export default function ProductsManager() {
 
  async function syncCatalogue() {
   if (syncing) return;
-  setSyncing(true); setError(''); setNotice('Starting full Shopify catalogue sync…');
-  let cursor: string | null = null;
-  let totalProducts = 0; let totalVariants = 0; let totalImages = 0;
+  setSyncing(true); setError(''); setNotice('Starting Shopify → Supabase reconciliation for products, inventory, orders, customers and fulfilments…');
+  const cursors: { products: string | null; orders: string | null; customers: string | null } = { products: null, orders: null, customers: null };
+  const totals = { products: 0, variants: 0, images: 0, orders: 0, customers: 0 };
   try {
    for (let batch = 0; batch < 30; batch += 1) {
-    const requestUrl: string = '/api/admin/shopify/sync?pages=5' + (cursor ? '&after=' + encodeURIComponent(cursor) : '');
-    const response: Response = await fetch(requestUrl, { method: 'POST', cache: 'no-store' });
-    const data: { syncedProducts?: number; syncedVariants?: number; syncedImages?: number; success?: boolean; hasNextPage?: boolean; nextCursor?: string | null; error?: string } = await response.json();
-    totalProducts += Number(data.syncedProducts ?? 0);
-    totalVariants += Number(data.syncedVariants ?? 0);
-    totalImages += Number(data.syncedImages ?? 0);
-    if (!response.ok || !data.success) throw new Error(data.error || 'Shopify catalogue sync failed.');
-    if (!data.hasNextPage) {
-     setNotice('Sync complete: ' + totalProducts + ' products, ' + totalVariants + ' variants, and ' + totalImages + ' images saved to Supabase.');
+    const params = new URLSearchParams({ resource: 'all', pages: '5' });
+    if (cursors.products) params.set('productAfter', cursors.products);
+    if (cursors.orders) params.set('orderAfter', cursors.orders);
+    if (cursors.customers) params.set('customerAfter', cursors.customers);
+    const response = await fetch('/api/admin/shopify/sync?' + params.toString(), { method: 'POST', cache: 'no-store' });
+    const data = await response.json() as {
+     success?: boolean;
+     resources?: {
+      products?: { synced?: number; variants?: number; images?: number; hasNextPage?: boolean; nextCursor?: string | null; error?: string };
+      orders?: { synced?: number; hasNextPage?: boolean; nextCursor?: string | null; error?: string };
+      customers?: { synced?: number; hasNextPage?: boolean; nextCursor?: string | null; error?: string };
+     };
+     message?: string;
+    };
+    const products = data.resources?.products, orders = data.resources?.orders, customers = data.resources?.customers;
+    totals.products += Number(products?.synced ?? 0);
+    totals.variants += Number(products?.variants ?? 0);
+    totals.images += Number(products?.images ?? 0);
+    totals.orders += Number(orders?.synced ?? 0);
+    totals.customers += Number(customers?.synced ?? 0);
+    const failures = [products, orders, customers].filter(item => item?.error).map(item => item?.error);
+    if (!response.ok || data.success === false || failures.length) {
+     throw new Error(failures.join(' | ') || data.message || 'Shopify reconciliation did not complete.');
+    }
+    cursors.products = products?.nextCursor ?? null;
+    cursors.orders = orders?.nextCursor ?? null;
+    cursors.customers = customers?.nextCursor ?? null;
+    const more = Boolean(products?.hasNextPage || orders?.hasNextPage || customers?.hasNextPage);
+    if (!more) {
+     setNotice('Sync complete: ' + totals.products + ' products, ' + totals.variants + ' variants, ' + totals.images + ' images, ' + totals.orders + ' orders/fulfilment records and ' + totals.customers + ' customers saved to Supabase.');
      await load();
      return;
     }
-    cursor = data.nextCursor ?? null;
-    if (!cursor) throw new Error('Shopify returned another page without a continuation cursor.');
-    setNotice('Synchronised ' + totalProducts + ' products so far…');
+    setNotice('Synchronised ' + totals.products + ' products, ' + totals.orders + ' orders and ' + totals.customers + ' customers so far…');
    }
-   throw new Error('Sync stopped safely after 30 batches. Run it again to continue.');
+   throw new Error('Sync stopped safely after 30 batches. Run it again to continue from the next available records.');
   } catch (reason) {
-   setError(reason instanceof Error ? reason.message : 'Shopify catalogue sync failed.');
-   setNotice('Saved so far: ' + totalProducts + ' products, ' + totalVariants + ' variants, ' + totalImages + ' images.');
+   setError(reason instanceof Error ? reason.message : 'Shopify reconciliation failed.');
+   setNotice('Saved so far: ' + totals.products + ' products, ' + totals.variants + ' variants, ' + totals.images + ' images, ' + totals.orders + ' orders and ' + totals.customers + ' customers.');
    await load();
   } finally { setSyncing(false); }
  }
-
  const openCreate = () => { setEditing(null); setForm(emptyForm); setCreating(true); setNotice(''); };
  const openEdit = (product: Product) => {
   const variant = product.variants.nodes[0];
@@ -183,22 +201,22 @@ export default function ProductsManager() {
  const activeCount = useMemo(() => products.filter(product => product.onlineStorePublished).length, [products]);
  return <section className="admin-products-manager">
   <div className="admin-metrics">
-   <article className="metric-card"><span>Products shown</span><strong>{products.length}</strong><small>Current Shopify result page</small></article>
-   <article className="metric-card"><span>Published in results</span><strong>{activeCount}</strong><small>Published timestamp supplied by Shopify</small></article>
-   <article className="metric-card"><span>Drafts in results</span><strong>{products.filter(product => product.status === 'DRAFT').length}</strong><small>Not yet published</small></article>
-   <article className="metric-card"><span>Product source</span><strong>Shopify</strong><small>Live Admin API</small></article>
+   <article className="metric-card"><span>Products shown</span><strong>{products.length}</strong><small>Current Supabase result page</small></article>
+   <article className="metric-card"><span>Published in results</span><strong>{activeCount}</strong><small>Admin-approved for the customer storefront</small></article>
+   <article className="metric-card"><span>Hidden in storefront</span><strong>{products.filter(product => !product.onlineStorePublished).length}</strong><small>Approve publication in the admin to make visible</small></article>
+   <article className="metric-card"><span>Catalogue source</span><strong>Supabase</strong><small>Synced from Shopify</small></article>
   </div>
   <div className="admin-card admin-products-toolbar">
    <div className="admin-products-filters">
     <label>Search products<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by product title…" /></label>
     <label>Product status<select value={status} onChange={event => setStatus(event.target.value as (typeof statuses)[number])}>{statuses.map(value => <option key={value} value={value}>{value === 'ALL' ? 'All statuses' : value}</option>)}</select></label>
    </div>
-   <div className="admin-products-toolbar-actions"><button type="button" className="admin-products-secondary" onClick={() => void syncCatalogue()} disabled={syncing || loading}>{syncing ? "Synchronising…" : "Sync Shopify to Supabase"}</button><button type="button" className="admin-products-primary" onClick={openCreate}>+ Add product</button></div>
+   <div className="admin-products-toolbar-actions"><button type="button" className="admin-products-secondary" onClick={() => void syncCatalogue()} disabled={syncing || loading}>{syncing ? "Synchronising…" : "Sync Shopify records to Supabase"}</button><button type="button" className="admin-products-primary" onClick={openCreate}>+ Add product</button></div>
   </div>
   {notice && <p className="admin-products-notice" role="status">{notice}</p>}
   {error && <p className="admin-products-error" role="alert">{error}</p>}
   {(creating || editing) && <form className="admin-card admin-product-form" onSubmit={save}>
-   <div className="card-heading"><div><h3>{editing ? 'Edit product' : 'Add a product'}</h3><p>{editing ? 'Product details and all listed variant prices/SKUs are saved to Shopify.' : 'New products are saved as drafts first.'}</p></div><button type="button" className="admin-products-secondary" onClick={closeForm} disabled={saving}>Close</button></div>
+   <div className="card-heading"><div><h3>{editing ? 'Edit product' : 'Add a product'}</h3><p>{editing ? 'Product edits are sent through Supabase to Shopify, then mirrored back into Supabase.' : 'New products are created as drafts and stay hidden until you approve publication.'}</p></div><button type="button" className="admin-products-secondary" onClick={closeForm} disabled={saving}>Close</button></div>
    <div className="admin-product-form-grid">
     <label>Product title *<input required minLength={2} maxLength={255} value={form.title} onChange={event => setField('title', event.target.value)} /></label>
     <label>Vendor / brand<input maxLength={255} value={form.vendor} onChange={event => setField('vendor', event.target.value)} /></label>

@@ -55,10 +55,11 @@ async function getShopifyConfig() {
     firstConfigured("Shopify_Cline_secret_V2", "SHOPIFY_ADMIN_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET"),
     firstConfigured("SHOPIFY_STORE_ADMIN_DOMAIN", "SHOPIFY_STORE_DOMAIN"),
   ]);
-  const domain = (configuredDomain ?? "").replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain)) {
-    throw new Error("Shopify admin store domain is missing or invalid. Set SHOPIFY_STORE_ADMIN_DOMAIN to the connected store's myshopify.com domain.");
+  const normalizedDomain = (configuredDomain ?? "").replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+  if (normalizedDomain !== "vendrahub-jwhcmopf.myshopify.com") {
+    throw new Error("Shopify admin requests are pinned to the verified VendraHub store.");
   }
+  const domain = "vendrahub-jwhcmopf.myshopify.com";
   return { domain, clientId, clientSecret };
 }
 

@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import ProductPurchasePanel from '@/components/storefront/product-purchase-panel';
 import WishlistButton from '@/components/storefront/wishlist-button';
 import CustomerBottomNav from '@/components/storefront/customer-bottom-nav';
-import { getShopifyProductByHandle, ShopifyConfigurationError } from '@/lib/shopify';
+import { getSupabaseCatalogProductByHandle } from '@/lib/supabase/catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,9 +12,9 @@ export default async function CustomerProductDetail({ params }: { params: Promis
   const { handle } = await params;
   let product = null;
   try {
-    product = await getShopifyProductByHandle(handle);
+    product = await getSupabaseCatalogProductByHandle(handle);
   } catch (error) {
-    if (!(error instanceof ShopifyConfigurationError)) console.error('Product detail lookup failed:', error);
+    console.error('Supabase product detail lookup failed:', error);
   }
   if (!product) notFound();
 
