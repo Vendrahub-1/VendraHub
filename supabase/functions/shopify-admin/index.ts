@@ -75,7 +75,13 @@ async function authorizeAdmin(req: Request): Promise<{ ok: true } | { ok: false;
 }
 
 async function shopifyGraphQL(query: string, variables: Record<string, unknown> = {}) {
-  let domain = Deno.env.get("SHOPIFY_STORE_DOMAIN")?.trim() ?? "";
+  const configuredDomain = (Deno.env.get("SHOPIFY_STORE_DOMAIN")?.trim() ?? "")
+    .replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
+  // Pin outbound Shopify requests to this store to prevent environment-driven SSRF.
+  if (configuredDomain !== "vendrahub-jwhcmopf.myshopify.com") {
+    return { ok: false as const, status: 503, error: "shopify_admin_configuration_missing" };
+  }
+  const domain = "vendrahub-jwhcmopf.myshopify.com";
   const staticToken = Deno.env.get("SHOPIFY_ADMIN_ACCESS_TOKEN")?.trim();
   const clientId = Deno.env.get("SHOPIFY_CLIENT_ID_v2")?.trim()
     || Deno.env.get("SHOPIFY_CLIENT_ID")?.trim()
