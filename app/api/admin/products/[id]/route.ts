@@ -90,6 +90,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
  const price = Number(input.price);
  const sku = typeof input.sku === 'string' ? input.sku.trim() : '';
  const imageUrl = typeof input.imageUrl === 'string' ? input.imageUrl.trim() : '';
+ const markupPercent = input.markupPercent === undefined ? undefined : Number(input.markupPercent);
+ if (markupPercent !== undefined && (!Number.isFinite(markupPercent) || markupPercent < 30 || markupPercent > 40)) return json({ error: 'VendraHub markup must be between 30% and 40%.' }, 400);
  if (title.length < 2 || title.length > 255 || description.length > 10000 || vendor.length > 255 || productType.length > 255) return json({ error: 'Check the product title, description, vendor and product type.' }, 400);
  if (!Array.isArray(input.variants) && (!Number.isFinite(price) || price < 0 || price > 1000000000 || sku.length > 100)) return json({ error: 'Enter a valid non-negative price and SKU.' }, 400);
  if (imageUrl) { try { if (new URL(imageUrl).protocol !== 'https:') throw new Error(); } catch { return json({ error: 'Product image must be a valid HTTPS URL.' }, 400); } }
