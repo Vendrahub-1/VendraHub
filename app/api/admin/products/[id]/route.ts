@@ -223,6 +223,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
  }
  if (action !== 'publish' && action !== 'unpublish') return json({ error: 'Unsupported product action.' }, 400);
+ if (action === 'unpublish') {
+  const hidden = await auth.supabase.from('products')
+   .update({ storefront_published: false, updated_at: new Date().toISOString() })
+   .eq('shopify_product_gid', id)
+   .select('id')
+   .maybeSingle();
+  if (hidden.error || !hidden.data) return json({ error: 'Could not safely hide this product in Supabase. Shopify publication was not changed.' }, 503);
+ }
  try {
   const publications = await shopifyAdminGraphql<{ publications: { nodes: Array<{ id: string; catalog: { title: string } | null }> } }>(PUBLISH_QUERY);
   const publication = publications.publications.nodes.find(item => /online store/i.test(item.catalog?.title ?? '')) ?? publications.publications.nodes.find(item => /online/i.test(item.catalog?.title ?? ''));
