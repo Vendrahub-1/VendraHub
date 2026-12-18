@@ -45,39 +45,40 @@ function providerFailure(error: unknown) {
 export async function GET(request: NextRequest) {
   const auth = await requireOwner();
   if ('response' in auth) return auth.response;
-  const after = request.nextUrl.searchParams.get('after');
-  if (after && after.length > 512) return json({ error: 'Invalid inventory cursor.' }, 400);
-
-  try {
-    const scopes = await shopifyAdminGraphql<ScopeResult>(SCOPE_QUERY);
-    const granted = new Set(scopes.currentAppInstallation.accessScopes.map(scope => scope.handle));
-    const required = ['read_products', 'read_inventory', 'read_locations'];
-    const missing = required.filter(scope => !granted.has(scope));
-    if (missing.length) {
-      return json({ error: 'The Shopify app connected to the admin Worker is missing required scopes: ' + missing.join(', ') + '. Add the scopes and reauthorize that app.' }, 503);
-    }
-
-    const [data, controls] = await Promise.all([
-      shopifyAdminGraphql<Data>(QUERY, { after: after || null }),
-      auth.supabase.from('inventory_stock_controls').select('variant_gid,location_gid,reorder_point'),
-    ]);
-    if (controls.error) return json({ error: 'Shopify inventory was read, but Supabase could not load saved reorder points.' }, 503);
-
-    const map = new Map<string, number>((controls.data ?? []).map((x: { variant_gid: string; location_gid: string; reorder_point: number }) => [x.variant_gid + '|' + x.location_gid, x.reorder_point]));
-    const items: InventoryRow[] = data.productVariants.nodes.flatMap((v): InventoryRow[] => {
-      const levels = v.inventoryItem.inventoryLevels.nodes;
-      if (!levels.length) {
-        const threshold = map.get(v.id + '|all') ?? null;
-        return [{ productId: v.product.id, productTitle: v.product.title, variantId: v.id, variantTitle: v.title, sku: v.sku, tracked: v.inventoryItem.tracked, locationId: null, locationName: 'All locations', available: v.inventoryQuantity, reorderPoint: threshold, lowStock: v.inventoryItem.tracked && threshold !== null && v.inventoryQuantity !== null && v.inventoryQuantity <= threshold }];
-      }
-      return levels.map(level => {
-        const available = level.quantities.find(q => q.name === 'available')?.quantity ?? null;
-        const threshold = map.get(v.id + '|' + level.location.id) ?? map.get(v.id + '|all') ?? null;
-        return { productId: v.product.id, productTitle: v.product.title, variantId: v.id, variantTitle: v.title, sku: v.sku, tracked: v.inventoryItem.tracked, locationId: level.location.id, locationName: level.location.name, available, reorderPoint: threshold, lowStock: v.inventoryItem.tracked && threshold !== null && available !== null && available <= threshold };
-      });
-    });
-    return json({ items, pageInfo: data.productVariants.pageInfo, storeConnection: 'verified' });
-  } catch (error) {
-    return providerFailure(error);
+  const after = request.nextUrl.searchParams.get('after') ?? '0';
+  const offset = /^\\d+$/.test(after) ? Number(after) : NaN;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) return json({ error: 'Invalid inventory cursor.' }, 400);
+  const [variants, controls] = await Promise.all([
+    auth.supabase.from('product_variants')
+      .select('shopify_variant_gid,title,sku,inventory_quantity,available_for_sale,products!inner(shopify_product_gid,title)', { count: 'exact' })
+      .order('title', { ascending: true }).range(offset, offset + 99),
+    auth.supabase.from('inventory_stock_controls').select('variant_gid,location_gid,reorder_point'),
+  ]);
+  if (variants.error || controls.error) {
+    console.error('Admin Supabase inventory read failed:', variants.error?.message, controls.error?.message);
+    return json({ error: 'Could not load inventory records from Supabase.' }, 500);
   }
+  const thresholds = new Map<string, number>((controls.data ?? []).map(row => [row.variant_gid + '|' + row.location_gid, row.reorder_point]));
+  const rows = variants.data ?? [];
+  const items: InventoryRow[] = rows.map(row => {
+    const product = Array.isArray(row.products) ? row.products[0] : row.products;
+    const available = row.inventory_quantity;
+    const threshold = thresholds.get(row.shopify_variant_gid + '|all') ?? null;
+    const tracked = available !== null;
+    return {
+      productId: product?.shopify_product_gid ?? '',
+      productTitle: product?.title ?? 'Unknown product',
+      variantId: row.shopify_variant_gid,
+      variantTitle: row.title,
+      sku: row.sku,
+      tracked,
+      locationId: null,
+      locationName: 'All locations',
+      available,
+      reorderPoint: threshold,
+      lowStock: tracked && threshold !== null && available !== null && available <= threshold,
+    };
+  });
+  const hasNextPage = offset + rows.length < (variants.count ?? 0);
+  return json({ items, pageInfo: { hasNextPage, endCursor: hasNextPage ? String(offset + rows.length) : null }, source: 'supabase' });
 }
