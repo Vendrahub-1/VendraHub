@@ -84,8 +84,7 @@ async function shopifyGraphQL(query: string, variables: Record<string, unknown> 
     || Deno.env.get("SHOPIFY_CLIENT_SECRET")?.trim()
     || Deno.env.get("SHOPIFY_ADMIN_CLIENT_SECRET")?.trim();
   const version = Deno.env.get("SHOPIFY_ADMIN_API_VERSION")?.trim() || "2026-10";
-  domain = domain.replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
-  if (!domain || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(domain) || (!staticToken && (!clientId || !clientSecret))) {
+  if (!staticToken && (!clientId || !clientSecret)) {
     return { ok: false as const, status: 503, error: "shopify_admin_configuration_missing" };
   }
   let token = staticToken ?? "";
