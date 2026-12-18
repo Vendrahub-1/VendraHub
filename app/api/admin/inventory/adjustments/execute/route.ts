@@ -120,9 +120,6 @@ export async function POST(request: NextRequest) {
       if (!freshVariant || typeof freshVariant.inventoryQuantity !== 'number') {
         throw new Error('Shopify did not return the updated variant inventory quantity.');
       }
-      if (quantityAfterChange !== null && freshVariant.inventoryQuantity !== quantityAfterChange) {
-        throw new Error('Shopify inventory read-back did not match the adjustment result.');
-      }
       await syncShopifyProductToSupabase(auth.supabase, fresh.product, fresh.shop.currencyCode);
       const { data: mirrored, error: mirrorReadError } = await auth.supabase
         .from('product_variants')
