@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { shopifyAdminGraphql } from '@/lib/shopify-admin';
 import { jsonResponse as json, requireAdminOwner as requireOwner } from '@/lib/admin/owner-auth';
+import { syncShopifyOrderToSupabase } from '@/lib/shopify-sync';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -17,7 +18,7 @@ const SCOPES_QUERY = 'query VendraHubOrderScopes { currentAppInstallation { acce
 const ORDERS_QUERY = `
  query VendraHubAdminOrders($after: String) {
   orders(first: 50, after: $after, sortKey: CREATED_AT, reverse: true) {
-   nodes { id name createdAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } lineItems(first: 20) { nodes { title quantity } } }
+   nodes { id name createdAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } subtotalPriceSet { shopMoney { amount } } totalDiscountsSet { shopMoney { amount } } totalShippingPriceSet { shopMoney { amount } } totalTaxSet { shopMoney { amount } } lineItems(first: 50) { nodes { id title quantity sku product { id } variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } } } } }
    pageInfo { hasNextPage endCursor }
   }
  }`;
