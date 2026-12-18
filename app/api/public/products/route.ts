@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     if (authError || !user?.email) return json({ error: 'A signed-in customer session is required.' }, 401, true);
     const { data, error } = await supabase.from('orders')
       .select('shopify_order_gid,order_number,placed_at,currency,total,payment_status,fulfillment_status,tracking_number,shopify_payload')
-      .or('user_id.eq.' + user.id + ',customer_email.eq.' + user.email.trim().toLowerCase())
+      .eq('user_id', user.id)
       .order('placed_at', { ascending: false })
       .limit(50);
     if (error) {
