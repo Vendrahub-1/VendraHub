@@ -1,0 +1,156 @@
+import { createClient } from '@supabase/supabase-js';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  syncShopifyCustomerToSupabase,
+  syncShopifyOrderToSupabase,
+  syncShopifyProductToSupabase,
+} from '@/lib/shopify-sync';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+async function env(name: string): Promise<string> {
+  try {
+    const { env: workerEnv } = await import('cloudflare:workers');
+    const value = (workerEnv as unknown as Record<string, string | undefined>)[name];
+    if (value) return value;
+  } catch { /* local Node runtime */ }
+  return process.env[name] ?? '';
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  if (!/^[a-f0-9]{64}$/i.test(a) || !/^[a-f0-9]{64}$/i.test(b)) return false;
+  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+}
+
+async function verifyHmac(raw: string, signature: string, secret: string) {
+  const expected = createHmac('sha256', secret).update(raw, 'utf8').digest('hex');
+  return safeEqualHex(signature, expected);
+}
+
+const PRODUCT_QUERY = `query WebhookProduct($id: ID!) {
+  shop { currencyCode }
+  product(id: $id) {
+    id title handle descriptionHtml vendor productType status tags
+    media(first: 100) { nodes { id mediaContentType status preview { image { url altText } } } }
+    variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
+  }
+}`;
+const ORDER_QUERY = `query WebhookOrder($id: ID!) {
+  order(id: $id) {
+    id name createdAt displayFinancialStatus displayFulfillmentStatus
+    totalPriceSet { shopMoney { amount currencyCode } }
+    subtotalPriceSet { shopMoney { amount } }
+    totalDiscountsSet { shopMoney { amount } }
+    totalShippingPriceSet { shopMoney { amount } }
+    totalTaxSet { shopMoney { amount } }
+    lineItems(first: 250) { nodes { id title quantity sku product { id } variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } } } }
+  }
+}`;
+const CUSTOMER_QUERY = `query WebhookCustomer($id: ID!) {
+  customer(id: $id) {
+    id displayName firstName lastName
+    defaultEmailAddress { emailAddress }
+    defaultPhoneNumber { phoneNumber }
+    numberOfOrders amountSpent { amount currencyCode }
+    createdAt updatedAt state
+  }
+}`;
+
+export async function POST(request: Request) {
+  const raw = await request.text();
+  const signature = request.headers.get('x-shopify-hmac-sha256') ?? '';
+  const secret = await env('Shopify_Cline_secret_V2') || await env('SHOPIFY_ADMIN_CLIENT_SECRET') || await env('SHOPIFY_CLIENT_SECRET');
+  if (!secret || !await verifyHmac(raw, signature, secret)) {
+    return Response.json({ error: 'Invalid Shopify webhook signature.' }, { status: 401 });
+  }
+
+  const eventId = request.headers.get('x-shopify-webhook-id') ?? '';
+  const topic = (request.headers.get('x-shopify-topic') ?? '').toLowerCase();
+  const shop = request.headers.get('x-shopify-shop-domain') ?? '';
+  if (!eventId || !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(shop)) {
+    return Response.json({ error: 'Missing or invalid Shopify webhook metadata.' }, { status: 400 });
+  }
+
+  const supabaseUrl = await env('NEXT_PUBLIC_SUPABASE_URL') || await env('SUPABASE_URL');
+  const serviceKey = await env('SUPABASE_SERVICE_ROLE_KEY') || await env('SUPABASE_SECRET_KEY');
+  if (!supabaseUrl || !serviceKey) {
+    console.error('Shopify webhook receiver requires server-side Supabase URL and service key.');
+    return Response.json({ error: 'Webhook receiver is not configured.' }, { status: 503 });
+  }
+
+  const supabase = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { error: claimError } = await supabase.from('shopify_webhook_events').insert({
+    webhook_id: eventId, topic, shop_domain: shop, status: 'processing',
+  });
+  if (claimError) {
+    if (claimError.code === '23505') return Response.json({ ok: true, duplicate: true });
+    console.error('Could not claim Shopify webhook:', claimError.message);
+    return Response.json({ error: 'Webhook event could not be recorded.' }, { status: 503 });
+  }
+
+  try {
+    const payload = JSON.parse(raw) as Record<string, unknown>;
+    const numericId = typeof payload.id === 'number' || typeof payload.id === 'string' ? String(payload.id) : '';
+    const productId = typeof payload.product_id === 'number' || typeof payload.product_id === 'string' ? String(payload.product_id) : '';
+    const toGid = (type: string, id: string) => id.startsWith('gid://') ? id : `gid://shopify/${type}/${id}`;
+
+    if (topic === 'products/delete') {
+      if (!numericId) throw new Error('Product deletion webhook has no product ID.');
+      const { error } = await supabase.from('products').delete()
+        .eq('shopify_product_gid', toGid('Product', numericId));
+      if (error) throw new Error(error.message);
+    } else if (topic.startsWith('products/')) {
+      if (!numericId) throw new Error('Product webhook has no product ID.');
+      const { data, shop: shopData } = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+        product: Parameters<typeof syncShopifyProductToSupabase>[1] | null;
+        shop: { currencyCode: string };
+      }>(PRODUCT_QUERY, { id: toGid('Product', numericId) });
+      if (!data.product) throw new Error('Shopify product was not found.');
+      await syncShopifyProductToSupabase(supabase, data.product, shopData.currencyCode);
+    } else if (topic === 'inventory_levels/update') {
+      if (!productId) throw new Error('Inventory webhook has no product_id; inventory mirror requires product context.');
+      const { data, shop: shopData } = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+        product: Parameters<typeof syncShopifyProductToSupabase>[1] | null;
+        shop: { currencyCode: string };
+      }>(PRODUCT_QUERY, { id: toGid('Product', productId) });
+      if (!data.product) throw new Error('Shopify product was not found for inventory update.');
+      await syncShopifyProductToSupabase(supabase, data.product, shopData.currencyCode);
+    } else if (topic.startsWith('orders/')) {
+      if (!numericId) throw new Error('Order webhook has no order ID.');
+      const { data } = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+        order: Parameters<typeof syncShopifyOrderToSupabase>[1] | null;
+      }>(ORDER_QUERY, { id: toGid('Order', numericId) });
+      if (!data.order) throw new Error('Shopify order was not found.');
+      await syncShopifyOrderToSupabase(supabase, data.order);
+    } else if (topic.startsWith('customers/')) {
+      if (!numericId) throw new Error('Customer webhook has no customer ID.');
+      if (topic === 'customers/delete') {
+        const { error } = await supabase.from('shopify_customers').delete()
+          .eq('shopify_customer_gid', toGid('Customer', numericId));
+        if (error) throw new Error(error.message);
+      } else {
+        const { data } = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+          customer: Parameters<typeof syncShopifyCustomerToSupabase>[1] | null;
+        }>(CUSTOMER_QUERY, { id: toGid('Customer', numericId) });
+        if (!data.customer) throw new Error('Shopify customer was not found.');
+        await syncShopifyCustomerToSupabase(supabase, data.customer);
+      }
+    } else {
+      throw new Error(`Unsupported Shopify webhook topic: ${topic}`);
+    }
+
+    await supabase.from('shopify_webhook_events').update({
+      status: 'processed', processed_at: new Date().toISOString(), error: null,
+    }).eq('webhook_id', eventId);
+    return Response.json({ ok: true, topic, eventId });
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 500) : 'Unknown webhook processing error.';
+    await supabase.from('shopify_webhook_events').update({ status: 'failed', error: message })
+      .eq('webhook_id', eventId);
+    console.error('Shopify webhook processing failed:', message);
+    return Response.json({ error: 'Webhook processing failed; event recorded for reconciliation.' }, { status: 500 });
+  }
+}
