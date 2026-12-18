@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { shopifyAdminGraphql } from '@/lib/shopify-admin';
+import { syncShopifyProductToSupabase } from '@/lib/shopify-sync';
 import { jsonResponse as json, requireAdminOwner as requireOwner } from '@/lib/admin/owner-auth';
 
 export const dynamic = 'force-dynamic';
@@ -17,9 +18,27 @@ type VariantCheck = {
   };
 };
 type ScopeCheck = { currentAppInstallation: { accessScopes: Array<{ handle: string }> } };
+type ProductMirror = {
+  shop: { currencyCode: string };
+  product: {
+    id: string; title: string; handle: string; descriptionHtml: string | null;
+    vendor: string | null; productType: string | null; status: string; tags: string[];
+    media: { nodes: Array<{ id: string; mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
+    variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
+  } | null;
+};
+type VariantMirrorCheck = { shopify_variant_gid: string; inventory_quantity: number | null };
 type AdjustmentResult = { inventoryAdjustQuantities: { inventoryAdjustmentGroup: { id: string; createdAt: string; reason: string; changes: Array<{ name: string; delta: number; quantityAfterChange: number }> } | null; userErrors: Array<{ field: string[] | null; message: string }> } };
 
 const SCOPE_QUERY = 'query VendraHubInventoryExecutionScopes { currentAppInstallation { accessScopes { handle } } }';
+const PRODUCT_MIRROR_QUERY = `query VendraHubInventoryProductMirror($id: ID!) {
+  shop { currencyCode }
+  product(id: $id) {
+    id title handle descriptionHtml vendor productType status tags
+    media(first: 100) { nodes { id mediaContentType status preview { image { url altText } } } }
+    variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
+  }
+}`;
 const VARIANT_QUERY = `query VendraHubApprovedInventoryCheck($id: ID!) {
   productVariant(id: $id) { id title sku inventoryItem { id tracked inventoryLevels(first: 50) { nodes { location { id name } quantities(names: ["available"]) { name quantity } } } } }
 }`;
@@ -87,9 +106,51 @@ export async function POST(request: NextRequest) {
 
     const group = operation.inventoryAdjustmentGroup;
     const executedAt = group.createdAt || new Date().toISOString();
+    const quantityAfterChange = group.changes[0]?.quantityAfterChange ?? null;
+
+    // Shopify is authoritative. Re-read the product after the stock mutation, then
+    // upsert the product + all variants into Supabase before reporting full success.
+    let mirroredQuantity: number | null = null;
+    try {
+      const fresh = await shopifyAdminGraphql<ProductMirror>(PRODUCT_MIRROR_QUERY, {
+        id: 'gid://shopify/Product/' + variantId.split('/').pop(),
+      });
+      if (!fresh.product) throw new Error('Shopify product was not returned after inventory adjustment.');
+      const freshVariant = fresh.product.variants.nodes.find(item => item.id === variantId);
+      if (!freshVariant || typeof freshVariant.inventoryQuantity !== 'number') {
+        throw new Error('Shopify did not return the updated variant inventory quantity.');
+      }
+      if (quantityAfterChange !== null && freshVariant.inventoryQuantity !== quantityAfterChange) {
+        throw new Error('Shopify inventory read-back did not match the adjustment result.');
+      }
+      await syncShopifyProductToSupabase(auth.supabase, fresh.product, fresh.shop.currencyCode);
+      const { data: mirrored, error: mirrorReadError } = await auth.supabase
+        .from('product_variants')
+        .select('shopify_variant_gid,inventory_quantity')
+        .eq('shopify_variant_gid', variantId)
+        .maybeSingle();
+      if (mirrorReadError) throw new Error('Supabase inventory read-back failed: ' + mirrorReadError.message);
+      if (!mirrored || mirrored.inventory_quantity !== freshVariant.inventoryQuantity) {
+        throw new Error('Supabase inventory mirror does not match Shopify after synchronisation.');
+      }
+      mirroredQuantity = mirrored.inventory_quantity;
+    } catch (mirrorError) {
+      const detail = mirrorError instanceof Error ? mirrorError.message : String(mirrorError);
+      console.error('Inventory mirror sync failed after Shopify adjustment:', detail);
+      await auth.supabase.from('ai_approval_requests').update({
+        executed_at: executedAt, execution_reference: group.id,
+        execution_result: { quantityAfterChange, delta, locationId, variantId, supabaseMirrorPending: true, mirrorError: detail.slice(0, 300) },
+        updated_at: new Date().toISOString(),
+      }).eq('id', record.id).is('executed_at', null);
+      return json({
+        error: 'Shopify stock was changed, but Supabase inventory could not be verified. The adjustment is recorded and must be reconciled; do not execute it again.',
+        partial: true, supabaseMirrorPending: true, shopifyAdjustmentId: group.id,
+        shopifyQuantity: quantityAfterChange,
+      }, 503);
+    }
     const { error: saveError } = await auth.supabase.from('ai_approval_requests').update({
       executed_at: executedAt, execution_reference: group.id,
-      execution_result: { quantityAfterChange: group.changes[0]?.quantityAfterChange ?? null, delta, locationId, variantId },
+      execution_result: { quantityAfterChange, delta, locationId, variantId, supabaseMirrored: true, mirroredQuantity },
       updated_at: new Date().toISOString(),
     }).eq('id', record.id).is('executed_at', null);
     if (saveError) {
@@ -100,13 +161,13 @@ export async function POST(request: NextRequest) {
     const audit = await auth.supabase.from('audit_events').insert({
       actor_id: auth.user.id, action: 'inventory.adjustment.executed', resource_type: 'shopify_inventory_adjustment',
       resource_id: group.id, outcome: 'success',
-      details: { approval_id: record.id, variant_id: variantId, location_id: locationId, delta, previous_available: expectedAvailable, quantity_after: group.changes[0]?.quantityAfterChange ?? null },
+      details: { approval_id: record.id, variant_id: variantId, location_id: locationId, delta, previous_available: expectedAvailable, quantity_after: quantityAfterChange, supabase_mirrored: true, mirrored_quantity: mirroredQuantity },
     });
     if (audit.error) {
       console.error('Inventory execution audit failed:', audit.error.message);
       return json({ message: 'Shopify stock was updated and the execution receipt was saved, but the audit event could not be written. Reconcile this action before further changes.', auditPending: true, shopifyAdjustmentId: group.id }, 202);
     }
-    return json({ message: 'Approved inventory adjustment executed and audited in Shopify and VendraHub.', shopifyAdjustmentId: group.id, quantityAfterChange: group.changes[0]?.quantityAfterChange ?? null });
+    return json({ message: 'Approved inventory adjustment executed; Shopify and Supabase inventory were read-back verified.', shopifyAdjustmentId: group.id, quantityAfterChange, mirroredQuantity, source: 'shopify_supabase_verified' });
   } catch (error) {
     console.error('Approved inventory execution failed:', error instanceof Error ? error.message : String(error));
     return json({ error: 'Shopify could not safely complete the approved adjustment. The same approval uses a stable idempotency key; refresh the approval status before retrying.' }, 502);
