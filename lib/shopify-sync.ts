@@ -42,6 +42,19 @@ type ShopifyOrder = {
   totalDiscountsSet?: { shopMoney: { amount: string } } | null;
   totalShippingPriceSet?: { shopMoney: { amount: string } } | null;
   totalTaxSet?: { shopMoney: { amount: string } } | null;
+  customer?: {
+    id: string;
+    displayName?: string | null;
+    defaultEmailAddress?: { emailAddress: string | null } | null;
+  } | null;
+  fulfillments?: { nodes: Array<{
+    id: string;
+    status?: string | null;
+    createdAt?: string | null;
+    updatedAt?: string | null;
+    trackingInfo?: Array<{ company?: string | null; number?: string | null; url?: string | null }>;
+    lineItems?: { nodes: Array<{ id: string; quantity: number }> };
+  }> };
   lineItems: { nodes: Array<{
     id: string;
     title: string;
@@ -149,6 +162,10 @@ export async function syncShopifyOrderToSupabase(supabase: DbClient, order: Shop
     total: Number(money?.amount ?? 0),
     payment_status: order.displayFinancialStatus ?? 'PENDING',
     fulfillment_status: order.displayFulfillmentStatus ?? 'UNFULFILLED',
+    shopify_customer_gid: order.customer?.id ?? null,
+    customer_email: order.customer?.defaultEmailAddress?.emailAddress ?? null,
+    tracking_number: order.fulfillments?.nodes?.flatMap((fulfillment) => fulfillment.trackingInfo ?? [])
+      .map((tracking) => tracking.number).find(Boolean) ?? null,
     placed_at: order.createdAt,
     synced_at: new Date().toISOString(),
     shopify_payload: order,
@@ -177,6 +194,26 @@ export async function syncShopifyOrderToSupabase(supabase: DbClient, order: Shop
       onConflict: 'shopify_line_item_gid',
     });
     throwDbError('order line item', itemsResult.error);
+  }
+
+  const fulfillments = order.fulfillments?.nodes ?? [];
+  if (fulfillments.length) {
+    const fulfillmentRows = fulfillments.map((fulfillment) => ({
+      shopify_fulfillment_gid: fulfillment.id,
+      order_id: orderResult.data.id,
+      status: fulfillment.status ?? null,
+      tracking_info: fulfillment.trackingInfo ?? [],
+      line_items: fulfillment.lineItems?.nodes ?? [],
+      shopify_payload: fulfillment,
+      shopify_created_at: fulfillment.createdAt ?? null,
+      shopify_updated_at: fulfillment.updatedAt ?? null,
+      synced_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }));
+    const fulfillmentResult = await supabase.from('shopify_fulfillments').upsert(fulfillmentRows, {
+      onConflict: 'shopify_fulfillment_gid',
+    });
+    throwDbError('fulfillment', fulfillmentResult.error);
   }
   return order;
 }
