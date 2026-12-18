@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { shopifyAdminGraphql } from '@/lib/shopify-admin';
 import { requireAdminOwner } from '@/lib/admin/owner-auth';
 import { createClient } from '@/lib/supabase/server';
+import { syncShopifyProductToSupabase } from '@/lib/shopify-sync';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -72,13 +73,17 @@ export async function GET(request: NextRequest) {
   if (search) queryParts.push(`title:*${search.replace(/[^\p{L}\p{N}\s-]/gu, ' ')}*`);
   try {
     const data = await shopifyAdminGraphql<ProductList>(LIST_QUERY, { first: 40, after: after || null, query: queryParts.join(' ') || null });
-    const products = data.products.nodes.map(product => ({
+    const mirrored = await Promise.all(data.products.nodes.map(product => syncShopifyProductToSupabase(auth.supabase, product, data.shop.currencyCode)));
+    const products = mirrored.map((stored) => {
+      const product = stored as ProductNode;
+      return ({
       ...product,
       featuredImage: product.featuredMedia?.image ?? null,
       onlineStorePublished: product.resourcePublicationsV2.nodes.some(item =>
         item.isPublished && /online store/i.test(item.publication.catalog?.title ?? '')
       ),
-    }));
+    });
+    });
     return json({ products, currencyCode: data.shop.currencyCode, pageInfo: data.products.pageInfo });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -95,6 +100,19 @@ export async function GET(request: NextRequest) {
     return json({ error: 'Shopify Admin API product request failed: ' + detail.slice(0, 220) }, 502);
   }
 }
+
+const PRODUCT_MIRROR_QUERY = `
+ query VendraHubProductMirror($id: ID!) {
+  shop { currencyCode }
+  product(id: $id) {
+   id title handle descriptionHtml vendor productType status publishedAt tags
+   featuredMedia { ... on MediaImage { image { url altText } } }
+   media(first: 20) { nodes { mediaContentType status preview { image { url altText } } } }
+   resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
+   options { id name position optionValues { id name } }
+   variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
+  }
+ }`;
 
 const CREATE_MUTATION = `
  mutation VendraHubCreateProduct($product: ProductCreateInput!) {
@@ -161,7 +179,10 @@ export async function POST(request: NextRequest) {
         return json({ error: media.productUpdate.userErrors.map(item => item.message).join(' ') || 'Image processing failed; the incomplete draft was removed.' }, 422);
       }
     }
-    await recordAudit(auth.supabase, auth.user.id, 'product.created_draft', result.product.id, { title: input.title });
+    const mirror = await shopifyAdminGraphql<{ shop: { currencyCode: string }; product: ProductNode | null }>(PRODUCT_MIRROR_QUERY, { id: result.product.id });
+    if (!mirror.product) return json({ error: 'Shopify created the draft, but it could not be loaded into the Supabase catalogue mirror. Refresh the product sync before retrying.', partial: true, productId: result.product.id }, 502);
+    await syncShopifyProductToSupabase(auth.supabase, mirror.product, mirror.shop.currencyCode);
+    await recordAudit(auth.supabase, auth.user.id, 'product.created_draft', result.product.id, { title: input.title, supabaseMirrored: true });
     createdProductId = null;
     return json({ product: result.product, message: 'Product created as a draft. Review it and publish when ready.' }, 201);
   } catch (error) {
