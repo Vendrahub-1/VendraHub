@@ -23,7 +23,6 @@ type ShopifyProduct = {
   tags?: string[];
   updatedAt?: string;
   variants?: { nodes: ShopifyVariant[] };
-  [key: string]: unknown;
 };
 
 type ShopifyOrder = {
@@ -46,7 +45,6 @@ type ShopifyOrder = {
     variant?: { id: string } | null;
     originalUnitPriceSet?: { shopMoney: { amount: string; currencyCode: string } } | null;
   }> };
-  [key: string]: unknown;
 };
 
 type ShopifyCustomer = {
@@ -61,7 +59,6 @@ type ShopifyCustomer = {
   createdAt: string;
   updatedAt?: string;
   state: string;
-  [key: string]: unknown;
 };
 
 function throwDbError(operation: string, error: { message: string } | null) {
