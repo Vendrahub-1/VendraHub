@@ -1,5 +1,5 @@
 import {NextRequest} from 'next/server';
-import {shopifyAdminGraphql} from '@/lib/shopify-admin';
+import {shopifyAdminGraphql} from '@/lib/shopify-admin-supabase';
 import {jsonResponse as json,requireAdminOwner as requireOwner} from '@/lib/admin/owner-auth';
 export const dynamic='force-dynamic';export const runtime='nodejs';
 const QUERY=`query InventoryAdjustmentCheck($id:ID!){productVariant(id:$id){id title sku inventoryItem{tracked inventoryLevels(first:50){nodes{location{id name} quantities(names:["available"]){name quantity}}}}}}`;
