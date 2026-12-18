@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 type ScopeResult = { currentAppInstallation: { accessScopes: Array<{ handle: string }> } };
 type OrdersResult = {
  orders: {
-  nodes: Array<{ id: string; name: string; createdAt: string; displayFinancialStatus: string; displayFulfillmentStatus: string; totalPriceSet: { shopMoney: { amount: string; currencyCode: string } }; subtotalPriceSet?: { shopMoney: { amount: string } } | null; totalDiscountsSet?: { shopMoney: { amount: string } } | null; totalShippingPriceSet?: { shopMoney: { amount: string } } | null; totalTaxSet?: { shopMoney: { amount: string } } | null; lineItems: { nodes: Array<{ id: string; title: string; quantity: number; sku?: string | null; product?: { id: string } | null; variant?: { id: string } | null; originalUnitPriceSet?: { shopMoney: { amount: string; currencyCode: string } } | null }> } }>;
+  nodes: Array<{ id: string; name: string; createdAt: string; displayFinancialStatus: string; displayFulfillmentStatus: string; customer?: { id: string } | null; fulfillments?: { nodes: Array<{ id: string; status?: string | null; createdAt?: string | null; updatedAt?: string | null; trackingInfo?: Array<{ company?: string | null; number?: string | null; url?: string | null }>; lineItems?: { nodes: Array<{ id: string; quantity: number }> } }> }; totalPriceSet: { shopMoney: { amount: string; currencyCode: string } }; subtotalPriceSet?: { shopMoney: { amount: string } } | null; totalDiscountsSet?: { shopMoney: { amount: string } } | null; totalShippingPriceSet?: { shopMoney: { amount: string } } | null; totalTaxSet?: { shopMoney: { amount: string } } | null; lineItems: { nodes: Array<{ id: string; title: string; quantity: number; sku?: string | null; product?: { id: string } | null; variant?: { id: string } | null; originalUnitPriceSet?: { shopMoney: { amount: string; currencyCode: string } } | null }> } }>;
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
  };
 };
@@ -18,7 +18,7 @@ const SCOPES_QUERY = 'query VendraHubOrderScopes { currentAppInstallation { acce
 const ORDERS_QUERY = `
  query VendraHubAdminOrders($after: String) {
   orders(first: 50, after: $after, sortKey: CREATED_AT, reverse: true) {
-   nodes { id name createdAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } subtotalPriceSet { shopMoney { amount } } totalDiscountsSet { shopMoney { amount } } totalShippingPriceSet { shopMoney { amount } } totalTaxSet { shopMoney { amount } } lineItems(first: 50) { nodes { id title quantity sku product { id } variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } } } } }
+   nodes { id name createdAt displayFinancialStatus displayFulfillmentStatus customer { id } fulfillments(first: 50) { nodes { id status createdAt updatedAt trackingInfo { company number url } lineItems(first: 100) { nodes { id quantity } } } } totalPriceSet { shopMoney { amount currencyCode } } subtotalPriceSet { shopMoney { amount } } totalDiscountsSet { shopMoney { amount } } totalShippingPriceSet { shopMoney { amount } } totalTaxSet { shopMoney { amount } } lineItems(first: 50) { nodes { id title quantity sku product { id } variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } } } } }
    pageInfo { hasNextPage endCursor }
   }
  }`;
