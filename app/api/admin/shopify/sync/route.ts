@@ -27,11 +27,11 @@ type CustomerPage = { customers: { nodes: Customer[]; pageInfo: { hasNextPage: b
 const PRODUCT_QUERY = `
  query VendraHubProductSync($after: String) {
   shop { currencyCode }
-  products(first: 50, after: $after, sortKey: ID) {
+  products(first: 5, after: $after, sortKey: ID) {
    nodes {
     id title handle descriptionHtml vendor productType status tags updatedAt
-    media(first: 100) { nodes { id mediaContentType status preview { image { url altText } } } }
-    variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
+    media(first: 50) { nodes { id mediaContentType status preview { image { url altText } } } }
+    variants(first: 100) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
    }
    pageInfo { hasNextPage endCursor }
   }
@@ -39,7 +39,7 @@ const PRODUCT_QUERY = `
 
 const ORDER_QUERY = `
  query VendraHubOrderSync($after: String) {
-  orders(first: 50, after: $after, sortKey: CREATED_AT, reverse: true, query: "status:any") {
+  orders(first: 10, after: $after, sortKey: CREATED_AT, reverse: true, query: "status:any") {
    nodes {
     id name createdAt displayFinancialStatus displayFulfillmentStatus
     totalPriceSet { shopMoney { amount currencyCode } }
@@ -48,13 +48,13 @@ const ORDER_QUERY = `
     totalShippingPriceSet { shopMoney { amount currencyCode } }
     totalTaxSet { shopMoney { amount currencyCode } }
     customer { id displayName defaultEmailAddress { emailAddress } }
-    lineItems(first: 100) {
+    lineItems(first: 50) {
      nodes { id title quantity sku product { id } variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } } }
     }
     fulfillments {
      id status displayStatus createdAt updatedAt deliveredAt inTransitAt estimatedDeliveryAt
      trackingInfo { company number url }
-     fulfillmentLineItems(first: 100) { nodes { id quantity lineItem { id } } }
+     fulfillmentLineItems(first: 50) { nodes { id quantity lineItem { id } } }
     }
    }
    pageInfo { hasNextPage endCursor }
