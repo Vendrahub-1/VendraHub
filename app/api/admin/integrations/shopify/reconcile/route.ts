@@ -28,19 +28,26 @@ export async function GET() {
   if (!url || !key) return json({ error: 'Server-side Supabase service credentials are not configured.' }, 503);
 
   const supabase = createServiceClient(url, key);
-  const { data, error } = await supabase.from('shopify_webhook_events')
-    .select('webhook_id,topic,shop_domain,status,error,error_code,attempt_count,received_at,last_attempt_at,next_retry_at,last_error_at,processed_at')
-    .in('status', ['failed', 'processing'])
-    .order('received_at', { ascending: false })
-    .limit(100);
-  if (error) return json({ error: 'Could not read Shopify sync error ledger: ' + error.message }, 500);
+  const [failedCount, processingCount, exhaustedCount, recent] = await Promise.all([
+    supabase.from('shopify_webhook_events').select('webhook_id', { count: 'exact', head: true }).eq('status', 'failed'),
+    supabase.from('shopify_webhook_events').select('webhook_id', { count: 'exact', head: true }).eq('status', 'processing'),
+    supabase.from('shopify_webhook_events').select('webhook_id', { count: 'exact', head: true }).eq('status', 'failed').gte('attempt_count', 8),
+    supabase.from('shopify_webhook_events')
+      .select('webhook_id,topic,shop_domain,status,error,error_code,attempt_count,received_at,last_attempt_at,next_retry_at,last_error_at,processed_at')
+      .in('status', ['failed', 'processing'])
+      .order('received_at', { ascending: false })
+      .limit(100),
+  ]);
+  const queryError = failedCount.error || processingCount.error || exhaustedCount.error || recent.error;
+  if (queryError) return json({ error: 'Could not read Shopify sync error ledger: ' + queryError.message }, 500);
 
-  const rows = data ?? [];
+  const rows = recent.data ?? [];
   return json({
     summary: {
-      failed: rows.filter(row => row.status === 'failed').length,
-      processing: rows.filter(row => row.status === 'processing').length,
-      awaitingRetry: rows.filter(row => row.status === 'failed' && (!row.next_retry_at || new Date(row.next_retry_at).getTime() <= Date.now())).length,
+      failed: failedCount.count ?? 0,
+      processing: processingCount.count ?? 0,
+      exhausted: exhaustedCount.count ?? 0,
+      awaitingRetry: rows.filter(row => row.status === 'failed' && Number(row.attempt_count ?? 0) < 8 && (!row.next_retry_at || new Date(row.next_retry_at).getTime() <= Date.now())).length,
     },
     events: rows,
   });
@@ -83,16 +90,19 @@ export async function POST(request: Request) {
     .lt('last_attempt_at', staleBefore);
   if (staleError) return json({ error: 'Could not recover stale webhook attempts: ' + staleError.message }, 500);
 
-  const { data: events, error: listError } = await supabase.from('shopify_webhook_events')
+  const { data: queuedEvents, error: listError } = await supabase.from('shopify_webhook_events')
     .select('webhook_id,topic,shop_domain,status,raw_payload,attempt_count,next_retry_at')
     .eq('status', 'failed')
-    .or(`next_retry_at.is.null,next_retry_at.lte.${now}`)
     .order('received_at', { ascending: true })
-    .limit(requestedLimit);
+    .limit(100);
   if (listError) return json({ error: 'Could not load retry queue: ' + listError.message }, 500);
+  const events = (queuedEvents ?? []).filter(event =>
+    Number(event.attempt_count ?? 0) < 8 &&
+    (!event.next_retry_at || new Date(event.next_retry_at).getTime() <= Date.now())
+  ).slice(0, requestedLimit);
 
   const results: Array<{ webhookId: string; status: string; detail?: string }> = [];
-  for (const event of events ?? []) {
+  for (const event of events) {
     if (!event.raw_payload || typeof event.raw_payload !== 'object' || Array.isArray(event.raw_payload)) {
       const message = 'Original verified payload is unavailable; automatic replay is not possible.';
       await supabase.from('shopify_webhook_events').update({
