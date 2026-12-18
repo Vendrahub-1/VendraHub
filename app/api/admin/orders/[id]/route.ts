@@ -35,26 +35,21 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
  const auth = await requireOwner();
  if ('response' in auth) return auth.response;
  const { id } = await params;
- if (!/^gid:\/\/shopify\/Order\/\d+$/.test(id)) return json({ error: 'Invalid Shopify order ID.' }, 400);
- try {
-  const scopes = await shopifyAdminGraphql<ScopeResult>(SCOPES_QUERY);
-  if (!scopes.currentAppInstallation.accessScopes.some(scope => scope.handle === 'read_orders')) {
-   return json({ error: 'Shopify Admin API is missing read_orders. Grant and reauthorize this app before loading order details.' }, 503);
-  }
-  const data = await shopifyAdminGraphql<{ order: Record<string, unknown> | null }>(ORDER_DETAIL_QUERY, { id });
-  if (!data.order) return json({ error: 'Order not found or outside the store’s permitted order-history window.' }, 404);
-  const order = data.order as Record<string, any>;
-  if (order.customer) order.customer = { ...order.customer, email: order.customer.defaultEmailAddress?.emailAddress ?? null, phone: order.customer.defaultPhoneNumber?.phoneNumber ?? null };
-  return json({ order });
- } catch (error) {
-  const detail = error instanceof Error ? error.message : String(error);
-  console.error('Admin order detail lookup failed:', detail);
-  if (/protected customer data|customer data|shippingAddress|billingAddress/i.test(detail)) {
-   return json({ error: 'Shopify returned a protected customer-data restriction. Ask Shopify to approve the required customer name, contact and address fields for this app; non-customer order details may still be visible in Shopify Admin.' }, 502);
-  }
-  if (/access denied|not authorized|permission|scope|read_orders/i.test(detail)) {
-   return json({ error: 'Shopify denied order detail access. Confirm read_orders and the required protected customer-data approvals are enabled for this app.' }, 502);
-  }
-  return json({ error: 'Shopify could not load this order: ' + detail.slice(0, 220) }, 502);
+ if (!/^gid:\\/\\/shopify\\/Order\\/\\d+$/.test(id)) return json({ error: 'Invalid Shopify order ID.' }, 400);
+ const { data, error } = await auth.supabase.from('orders')
+  .select('shopify_payload,shopify_order_gid')
+  .eq('shopify_order_gid', id)
+  .maybeSingle();
+ if (error) {
+  console.error('Admin Supabase order detail read failed:', error.message);
+  return json({ error: 'Could not load order details from Supabase.' }, 500);
  }
+ if (!data?.shopify_payload) return json({ error: 'Order details are not yet available in Supabase.' }, 404);
+ const order = data.shopify_payload as Record<string, any>;
+ if (order.customer) order.customer = {
+  ...order.customer,
+  email: order.customer.defaultEmailAddress?.emailAddress ?? null,
+  phone: order.customer.defaultPhoneNumber?.phoneNumber ?? null,
+ };
+ return json({ order, source: 'supabase' });
 }
