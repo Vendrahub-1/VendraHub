@@ -181,10 +181,10 @@ export async function POST(request: NextRequest) {
     }
     const mirror = await shopifyAdminGraphql<{ shop: { currencyCode: string }; product: ProductNode | null }>(PRODUCT_MIRROR_QUERY, { id: result.product.id });
     if (!mirror.product) return json({ error: 'Shopify created the draft, but it could not be loaded into the Supabase catalogue mirror. Refresh the product sync before retrying.', partial: true, productId: result.product.id }, 502);
-    await syncShopifyProductToSupabase(auth.supabase, mirror.product, mirror.shop.currencyCode);
+    const mirroredProduct = await syncShopifyProductToSupabase(auth.supabase, mirror.product, mirror.shop.currencyCode);
     await recordAudit(auth.supabase, auth.user.id, 'product.created_draft', result.product.id, { title: input.title, supabaseMirrored: true });
     createdProductId = null;
-    return json({ product: result.product, message: 'Product created as a draft. Review it and publish when ready.' }, 201);
+    return json({ product: mirroredProduct, message: 'Product created as a draft. Review it and publish when ready.', source: 'supabase_mirror' }, 201);
   } catch (error) {
     if (createdProductId) {
       try {
