@@ -189,6 +189,17 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: "invalid_json" }, 400);
   }
 
+  if (action === "graphql") {
+    if (typeof body.query !== "string" || body.query.length < 1 || body.query.length > 50000) {
+      return json({ ok: false, error: "invalid_graphql_query" }, 400);
+    }
+    const variables = body.variables && typeof body.variables === "object" && !Array.isArray(body.variables)
+      ? body.variables as Record<string, unknown>
+      : {};
+    const result = await shopifyGraphQL(body.query, variables);
+    return result.ok ? json({ ok: true, data: result.data }) : json(result, result.status);
+  }
+
   if (action === "product_create_draft") {
     if (body.confirm !== true) return json({ ok: false, error: "explicit_confirmation_required" }, 400);
     const title = String(body.title ?? "").trim();
