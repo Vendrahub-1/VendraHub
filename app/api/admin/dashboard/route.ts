@@ -10,13 +10,14 @@ export async function GET() {
   const { supabase, user } = auth;
 
   const [
-    products, variants, images, orders, customers, shopifyCustomers,
+    products, variants, images, orders, orderCount, customers, shopifyCustomers,
     tickets, audit, suppliers,
   ] = await Promise.all([
     supabase.from('products').select('id', { count: 'exact', head: true }),
     supabase.from('product_variants').select('inventory_quantity,available_for_sale'),
     supabase.from('product_images').select('id', { count: 'exact', head: true }),
     supabase.from('orders').select('id,order_number,total,currency,payment_status,fulfillment_status,placed_at').order('placed_at', { ascending: false }).limit(8),
+    supabase.from('orders').select('id', { count: 'exact', head: true }),
     supabase.from('customers').select('id', { count: 'exact', head: true }),
     supabase.from('shopify_customers').select('id', { count: 'exact', head: true }),
     supabase.from('support_tickets').select('id', { count: 'exact', head: true }),
@@ -24,7 +25,7 @@ export async function GET() {
     supabase.from('supplier_connections').select('supplier_code,connection_status,integration_method,last_checked_at').order('supplier_code'),
   ]);
 
-  const errors = [products.error, variants.error, images.error, orders.error, customers.error, shopifyCustomers.error, tickets.error, audit.error, suppliers.error].filter(Boolean);
+  const errors = [products.error, variants.error, images.error, orders.error, orderCount.error, customers.error, shopifyCustomers.error, tickets.error, audit.error, suppliers.error].filter(Boolean);
   if (errors.length) {
     console.error('Admin Supabase overview query failed:', errors.map(error => error?.message));
     return NextResponse.json({ error: 'Could not load central records from Supabase.' }, { status: 500, headers: { 'Cache-Control': 'private, no-store' } });
@@ -42,7 +43,7 @@ export async function GET() {
       variants: variantRows.length,
       images: images.count ?? 0,
       orders: orders.data ?? [],
-      orderCount: orders.data?.length ?? 0,
+      orderCount: orderCount.count ?? 0,
       customerAccounts: customers.count ?? 0,
       shopifyCustomerMirrors: shopifyCustomers.count ?? 0,
       stockUnits,
