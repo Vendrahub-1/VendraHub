@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
   const search = (request.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 100);
   const status = request.nextUrl.searchParams.get('status') ?? 'ALL';
   const after = request.nextUrl.searchParams.get('after') ?? '0';
-  const offset = /^\\d+$/.test(after) ? Number(after) : NaN;
+  const offset = Number(after);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000 || String(offset) !== after) return json({ error: 'Invalid product pagination cursor.' }, 400);
   try {
     let query = auth.supabase.from('products')
