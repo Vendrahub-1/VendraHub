@@ -45,6 +45,14 @@ const ORDER_QUERY = `query WebhookOrder($id: ID!) {
     totalDiscountsSet { shopMoney { amount } }
     totalShippingPriceSet { shopMoney { amount } }
     totalTaxSet { shopMoney { amount } }
+    customer { id displayName defaultEmailAddress { emailAddress } }
+    fulfillments(first: 50) {
+      nodes {
+        id status createdAt updatedAt
+        trackingInfo { company number url }
+        lineItems(first: 100) { nodes { id quantity } }
+      }
+    }
     lineItems(first: 250) { nodes { id title quantity sku product { id } variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } } } }
   }
 }`;
@@ -136,13 +144,35 @@ export async function POST(request: Request) {
       }>(PRODUCT_QUERY, { id: resolvedProductId });
       if (!fresh.product) throw new Error('Shopify product was not found for inventory update.');
       await syncShopifyProductToSupabase(supabase, fresh.product, fresh.shop.currencyCode);
-    } else if (topic.startsWith('orders/')) {
-      if (!numericId) throw new Error('Order webhook has no order ID.');
+    } else if (topic.startsWith('orders/') || topic.startsWith('fulfillments/') || topic.startsWith('fulfillment_events/')) {
+      const orderNumericId = topic.startsWith('orders/')
+        ? numericId
+        : (typeof payload.order_id === 'number' || typeof payload.order_id === 'string' ? String(payload.order_id) : '');
+      if (!orderNumericId) throw new Error('Order or fulfillment webhook has no order_id.');
       const fresh = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
         order: Parameters<typeof syncShopifyOrderToSupabase>[1] | null;
-      }>(ORDER_QUERY, { id: toGid('Order', numericId) });
+      }>(ORDER_QUERY, { id: toGid('Order', orderNumericId) });
       if (!fresh.order) throw new Error('Shopify order was not found.');
       await syncShopifyOrderToSupabase(supabase, fresh.order);
+
+      if (topic === 'fulfillments/delete') {
+        if (!numericId) throw new Error('Fulfillment deletion webhook has no fulfillment ID.');
+        const { error } = await supabase.from('shopify_fulfillments').delete()
+          .eq('shopify_fulfillment_gid', toGid('Fulfillment', numericId));
+        if (error) throw new Error(error.message);
+      }
+
+      const orderRow = await supabase.from('orders').select('id')
+        .eq('shopify_order_gid', toGid('Order', orderNumericId)).single();
+      if (orderRow.error) throw new Error('Synced order could not be found for fulfillment event: ' + orderRow.error.message);
+      if (topic.startsWith('fulfillment')) {
+        const { error } = await supabase.from('order_fulfillment_events').insert({
+          order_id: orderRow.data.id,
+          event_type: topic,
+          details: payload,
+        });
+        if (error) throw new Error('Fulfillment event history could not be saved: ' + error.message);
+      }
     } else if (topic.startsWith('customers/')) {
       if (!numericId) throw new Error('Customer webhook has no customer ID.');
       if (topic === 'customers/delete') {
