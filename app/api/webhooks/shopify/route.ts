@@ -28,6 +28,7 @@ async function verifyHmac(raw: string, signature: string, secret: string) {
   return safeEqualHex(signature, expected);
 }
 
+const INVENTORY_PRODUCT_QUERY = `query WebhookInventoryProduct($id: ID!) { inventoryItem(id: $id) { variant { product { id } } } }`;
 const PRODUCT_QUERY = `query WebhookProduct($id: ID!) {
   shop { currencyCode }
   product(id: $id) {
@@ -104,27 +105,35 @@ export async function POST(request: Request) {
       if (error) throw new Error(error.message);
     } else if (topic.startsWith('products/')) {
       if (!numericId) throw new Error('Product webhook has no product ID.');
-      const { data, shop: shopData } = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+      const fresh = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
         product: Parameters<typeof syncShopifyProductToSupabase>[1] | null;
         shop: { currencyCode: string };
       }>(PRODUCT_QUERY, { id: toGid('Product', numericId) });
-      if (!data.product) throw new Error('Shopify product was not found.');
-      await syncShopifyProductToSupabase(supabase, data.product, shopData.currencyCode);
+      if (!fresh.product) throw new Error('Shopify product was not found.');
+      await syncShopifyProductToSupabase(supabase, fresh.product, fresh.shop.currencyCode);
     } else if (topic === 'inventory_levels/update') {
       if (!productId) throw new Error('Inventory webhook has no product_id; inventory mirror requires product context.');
-      const { data, shop: shopData } = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+      const inventoryItemId = typeof payload.inventory_item_id === 'number' || typeof payload.inventory_item_id === 'string' ? String(payload.inventory_item_id) : '';
+      const inventoryItemGid = toGid('InventoryItem', inventoryItemId);
+      if (!inventoryItemId) throw new Error('Inventory webhook has no inventory_item_id.');
+      const inventoryContext = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+        inventoryItem: { variant: { product: { id: string } } | null } | null;
+      }>(INVENTORY_PRODUCT_QUERY, { id: inventoryItemGid });
+      const resolvedProductId = inventoryContext.inventoryItem?.variant?.product?.id ?? (productId ? toGid('Product', productId) : '');
+      if (!resolvedProductId) throw new Error('Shopify inventory item could not be linked to a product.');
+      const fresh = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
         product: Parameters<typeof syncShopifyProductToSupabase>[1] | null;
         shop: { currencyCode: string };
-      }>(PRODUCT_QUERY, { id: toGid('Product', productId) });
-      if (!data.product) throw new Error('Shopify product was not found for inventory update.');
-      await syncShopifyProductToSupabase(supabase, data.product, shopData.currencyCode);
+      }>(PRODUCT_QUERY, { id: resolvedProductId });
+      if (!fresh.product) throw new Error('Shopify product was not found for inventory update.');
+      await syncShopifyProductToSupabase(supabase, fresh.product, fresh.shop.currencyCode);
     } else if (topic.startsWith('orders/')) {
       if (!numericId) throw new Error('Order webhook has no order ID.');
-      const { data } = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+      const fresh = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
         order: Parameters<typeof syncShopifyOrderToSupabase>[1] | null;
       }>(ORDER_QUERY, { id: toGid('Order', numericId) });
-      if (!data.order) throw new Error('Shopify order was not found.');
-      await syncShopifyOrderToSupabase(supabase, data.order);
+      if (!fresh.order) throw new Error('Shopify order was not found.');
+      await syncShopifyOrderToSupabase(supabase, fresh.order);
     } else if (topic.startsWith('customers/')) {
       if (!numericId) throw new Error('Customer webhook has no customer ID.');
       if (topic === 'customers/delete') {
@@ -132,11 +141,11 @@ export async function POST(request: Request) {
           .eq('shopify_customer_gid', toGid('Customer', numericId));
         if (error) throw new Error(error.message);
       } else {
-        const { data } = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
+        const fresh = await (await import('@/lib/shopify-admin')).shopifyAdminGraphql<{
           customer: Parameters<typeof syncShopifyCustomerToSupabase>[1] | null;
         }>(CUSTOMER_QUERY, { id: toGid('Customer', numericId) });
-        if (!data.customer) throw new Error('Shopify customer was not found.');
-        await syncShopifyCustomerToSupabase(supabase, data.customer);
+        if (!fresh.customer) throw new Error('Shopify customer was not found.');
+        await syncShopifyCustomerToSupabase(supabase, fresh.customer);
       }
     } else {
       throw new Error(`Unsupported Shopify webhook topic: ${topic}`);
