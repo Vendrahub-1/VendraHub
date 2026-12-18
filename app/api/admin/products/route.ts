@@ -67,37 +67,40 @@ export async function GET(request: NextRequest) {
   if ('response' in auth) return auth.response;
   const search = (request.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 100);
   const status = request.nextUrl.searchParams.get('status') ?? 'ALL';
-  const after = request.nextUrl.searchParams.get('after');
-  const queryParts: string[] = [];
-  if (status === 'ACTIVE' || status === 'DRAFT' || status === 'ARCHIVED') queryParts.push(`status:${status.toLowerCase()}`);
-  if (search) queryParts.push(`title:*${search.replace(/[^\p{L}\p{N}\s-]/gu, ' ')}*`);
+  const after = request.nextUrl.searchParams.get('after') ?? '0';
+  const offset = /^\\d+$/.test(after) ? Number(after) : NaN;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) return json({ error: 'Invalid product pagination cursor.' }, 400);
   try {
-    const data = await shopifyAdminGraphql<ProductList>(LIST_QUERY, { first: 40, after: after || null, query: queryParts.join(' ') || null });
-    const mirrored = await Promise.all(data.products.nodes.map(product => syncShopifyProductToSupabase(auth.supabase, product, data.shop.currencyCode)));
-    const products = mirrored.map((stored) => {
-      const product = stored as ProductNode;
-      return ({
-      ...product,
-      featuredImage: product.featuredMedia?.image ?? null,
-      onlineStorePublished: product.resourcePublicationsV2.nodes.some(item =>
-        item.isPublished && /online store/i.test(item.publication.catalog?.title ?? '')
-      ),
+    let query = auth.supabase.from('products')
+      .select('shopify_payload,currency,status,title,updated_at', { count: 'exact' })
+      .order('updated_at', { ascending: false })
+      .range(offset, offset + 39);
+    if (status === 'ACTIVE' || status === 'DRAFT' || status === 'ARCHIVED') query = query.eq('status', status.toLowerCase());
+    if (search) query = query.ilike('title', '%' + search.replace(/[\\\\%_]/g, ' ') + '%');
+    const { data, count, error } = await query;
+    if (error) throw new Error('Supabase product catalogue read failed: ' + error.message);
+    const rows = data ?? [];
+    const products = rows.map(row => {
+      const product = (row.shopify_payload ?? {}) as ProductNode;
+      return {
+        ...product,
+        featuredImage: product.featuredMedia?.image ?? null,
+        onlineStorePublished: product.resourcePublicationsV2?.nodes?.some(item =>
+          item.isPublished && /online store/i.test(item.publication.catalog?.title ?? '')
+        ) ?? false,
+      };
     });
+    const hasNextPage = offset + rows.length < (count ?? 0);
+    return json({
+      products,
+      currencyCode: rows[0]?.currency ?? 'NGN',
+      pageInfo: { hasNextPage, endCursor: hasNextPage ? String(offset + rows.length) : null },
+      source: 'supabase',
     });
-    return json({ products, currencyCode: data.shop.currencyCode, pageInfo: data.products.pageInfo });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    console.error('Admin Shopify product list failed:', detail);
-    if (/credentials are not configured|domain is missing or invalid/i.test(detail)) {
-      return json({ error: 'Shopify credentials were not available at runtime. The Worker must expose SHOPIFY_STORE_DOMAIN, SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET as server-side bindings.' }, 503);
-    }
-    if (/token exchange failed.*401|invalid_client|unauthorized_client/i.test(detail)) {
-      return json({ error: 'Shopify rejected the Admin API app credentials. Verify the Client ID and Client Secret in Cloudflare and confirm the app belongs to this Shopify store organization.' }, 503);
-    }
-    if (/access denied|not authorized|permission|scope|read_products/i.test(detail)) {
-      return json({ error: 'Shopify denied product access. Grant read_products to this app, approve/reinstall the app on the store, and retry.' }, 502);
-    }
-    return json({ error: 'Shopify Admin API product request failed: ' + detail.slice(0, 220) }, 502);
+    console.error('Admin Supabase product list failed:', detail);
+    return json({ error: 'Could not load the product catalogue from Supabase.' }, 500);
   }
 }
 
