@@ -116,7 +116,7 @@ export async function GET(request: NextRequest) {
         onlineStorePublished: row.storefront_published === true,
         storefrontPublished: row.storefront_published === true,
         markupPercent: Number(row.markup_percent ?? 30),
-        supplierCurrency: row.currency ?? variants[0]?.currency ?? 'USD',
+        supplierCurrency: row.currency ?? 'USD',
       };
     });
     const hasNextPage = offset + rows.length < (count ?? 0);
