@@ -129,5 +129,5 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     return { cartId: result.cart.id, checkoutUrl: checkout.toString() };
   }
 
-  throw new Error(`Shopify Storefront API could not verify live stock after configured-token and tokenless attempts (${lastAuthStatus ?? 'unknown'}). Checkout was stopped.`);
+  throw new Error(`Shopify Storefront API could not create the cart after configured-token and tokenless attempts (${lastAuthStatus ?? 'unknown'}). Checkout was stopped.`);
 }
