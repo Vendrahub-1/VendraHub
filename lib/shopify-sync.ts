@@ -84,6 +84,7 @@ export async function syncShopifyProductToSupabase(
     shopify_payload: product,
   }, { onConflict: 'shopify_product_gid' }).select('id,shopify_payload').single();
   throwDbError('product', productResult.error);
+  if (!productResult.data) throw new Error('Supabase product sync returned no row.');
   const productId = productResult.data.id as string;
 
   const variants = product.variants?.nodes ?? [];
@@ -125,6 +126,7 @@ export async function syncShopifyOrderToSupabase(supabase: DbClient, order: Shop
     shopify_payload: order,
   }, { onConflict: 'shopify_order_gid' }).select('id').single();
   throwDbError('order', orderResult.error);
+  if (!orderResult.data) throw new Error('Supabase order sync returned no row.');
 
   const lineItems = order.lineItems?.nodes ?? [];
   if (lineItems.length) {
@@ -171,5 +173,6 @@ export async function syncShopifyCustomerToSupabase(supabase: DbClient, customer
     updated_at: new Date().toISOString(),
   }, { onConflict: 'shopify_customer_gid' }).select('shopify_payload').single();
   throwDbError('customer', result.error);
+  if (!result.data) throw new Error('Supabase customer sync returned no row.');
   return result.data.shopify_payload ?? customer;
 }
