@@ -14,32 +14,33 @@ function maskEmail(value:string|null){if(!value)return null;const [name,domain]=
 function maskPhone(value:string|null){if(!value)return null;return '••••••'+value.slice(-3);}
 export async function GET(request:NextRequest){
  const auth=await requireAdminOwner();if('response'in auth)return auth.response;
- let stage='shopify_scope_check';
- try{
-  const scopes=await shopifyAdminGraphql<Scope>(SCOPE_QUERY);
-  if(!scopes.currentAppInstallation.accessScopes.some(x=>x.handle==='read_customers'))return json({error:'Shopify app is missing read_customers. Grant the scope and reauthorize the app.',diagnostics:{stage:'missing_scope',message:'The Cloudflare-connected Shopify app token does not have read_customers.'}},503);
-  const id=request.nextUrl.searchParams.get('id');
-  if(id){
-   if(!/^gid:\/\/shopify\/Customer\/\d+$/.test(id))return json({error:'Invalid customer ID.'},400);
-   stage='shopify_customer_detail';
-   const data=await shopifyAdminGraphql<{customer:Customer|null}>(DETAIL_QUERY,{id});
-   if(!data.customer)return json({error:'Customer not found.'},404);
-   const customer=await syncShopifyCustomerToSupabase(auth.supabase,data.customer);
-   return json({customer:{...customer,email:data.customer.defaultEmailAddress?.emailAddress??null,phone:data.customer.defaultPhoneNumber?.phoneNumber??null},source:'supabase_mirror'});
-  }
-  const raw=request.nextUrl.searchParams.get('q')?.trim()??'';
-  if(raw.length>100)return json({error:'Search must be 100 characters or fewer.'},400);
-  const after=request.nextUrl.searchParams.get('after');
-  if(after&&after.length>512)return json({error:'Invalid customer pagination cursor.'},400);
-  const term=raw.replace(/[^\p{L}\p{N} @._+\-]/gu,' ').replace(/\s+/g,' ').trim();
-  const search=term.length>=2?['email','first_name','last_name','phone'].map(field=>field+':"'+term.replace(/["\\]/g,'\\$&')+'"').join(' OR '):null;
-  stage='shopify_customer_directory';
-  const data=await shopifyAdminGraphql<Directory>(DIRECTORY_QUERY,{after:after||null,search});
-  const mirrored=await Promise.all(data.customers.nodes.map(customer=>syncShopifyCustomerToSupabase(auth.supabase,customer)));
-  return json({customers:mirrored.map(c=>({id:c.id,displayName:(c.firstName||c.lastName)?[c.firstName,c.lastName].filter(Boolean).join(' '):(c.displayName.includes('@')?'Customer •••'+c.id.slice(-4):c.displayName),emailMasked:maskEmail(c.defaultEmailAddress?.emailAddress??null),phoneMasked:maskPhone(c.defaultPhoneNumber?.phoneNumber??null),numberOfOrders:c.numberOfOrders,amountSpent:c.amountSpent,createdAt:c.createdAt,state:c.state})),pageInfo:data.customers.pageInfo,searchApplied:Boolean(search),source:'supabase_mirror'});
- }catch(e){const message=e instanceof Error?e.message:'unknown';const safeMessage=safeProviderMessage(message);console.error('Admin customer lookup failed:',safeMessage);
-  if(/protected customer data|customer data/i.test(message))return json({error:'Shopify protected customer-data approval is required before contact details can be displayed. Review the app approval and field access.',diagnostics:{stage,message:safeMessage}},502);
-  if(/access denied|not authorized|permission|scope/i.test(message))return json({error:'Shopify denied customer access. Verify read_customers and protected customer-data approval.',diagnostics:{stage,message:safeMessage}},502);
-  return json({error:'Customer records are unavailable. '+safeMessage,diagnostics:{stage,message:safeMessage}},502);
+ const id=request.nextUrl.searchParams.get('id');
+ const raw=request.nextUrl.searchParams.get('q')?.trim()??'';
+ if(raw.length>100)return json({error:'Search must be 100 characters or fewer.'},400);
+ const after=request.nextUrl.searchParams.get('after')??'0';
+ const offset=/^\\d+$/.test(after)?Number(after):NaN;
+ if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return json({error:'Invalid customer pagination cursor.'},400);
+ if(id){
+  if(!/^gid:\\/\\/shopify\\/Customer\\/\\d+$/.test(id))return json({error:'Invalid customer ID.'},400);
+  const {data,error}=await auth.supabase.from('shopify_customers').select('shopify_payload').eq('shopify_customer_gid',id).maybeSingle();
+  if(error)return json({error:'Could not load the customer from Supabase.'},500);
+  if(!data?.shopify_payload)return json({error:'Customer record is not yet available in Supabase.'},404);
+  const customer=data.shopify_payload as Customer;
+  return json({customer:{...customer,email:customer.defaultEmailAddress?.emailAddress??null,phone:customer.defaultPhoneNumber?.phoneNumber??null},source:'supabase'});
  }
+ let query=auth.supabase.from('shopify_customers')
+  .select('shopify_customer_gid,display_name,first_name,last_name,email,phone,number_of_orders,amount_spent,currency,customer_state,shopify_created_at,shopify_payload',{count:'exact'})
+  .order('shopify_created_at',{ascending:false})
+  .range(offset,offset+49);
+ const term=raw.replace(/[%_,()]/g,' ').replace(/\\s+/g,' ').trim();
+ if(term.length>=2)query=query.or('display_name.ilike.%'+term+'%,first_name.ilike.%'+term+'%,last_name.ilike.%'+term+'%,email.ilike.%'+term+'%,phone.ilike.%'+term+'%');
+ const {data,error,count}=await query;
+ if(error){console.error('Admin Supabase customer list failed:',error.message);return json({error:'Could not load customers from Supabase.'},500);}
+ const rows=data??[];
+ const customers=rows.map(row=>{
+  const payload=(row.shopify_payload??{}) as Customer;
+  return {id:row.shopify_customer_gid,displayName:(row.first_name||row.last_name)?[row.first_name,row.last_name].filter(Boolean).join(' '):(row.display_name?.includes('@')?'Customer •••'+row.shopify_customer_gid.slice(-4):row.display_name),emailMasked:maskEmail(row.email),phoneMasked:maskPhone(row.phone),numberOfOrders:row.number_of_orders,amountSpent:{amount:String(row.amount_spent??0),currencyCode:row.currency??'USD'},createdAt:row.shopify_created_at,state:row.customer_state};
+ });
+ const hasNextPage=offset+rows.length<(count??0);
+ return json({customers,pageInfo:{hasNextPage,endCursor:hasNextPage?String(offset+rows.length):null},searchApplied:term.length>=2,source:'supabase'});
 }
