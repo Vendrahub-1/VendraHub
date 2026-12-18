@@ -20,18 +20,7 @@ const CART_CREATE = `
   }
 `;
 
-const VARIANT_STOCK_QUERY = `
-  query VendraHubCartStock($ids: [ID!]!) {
-    nodes(ids: $ids) {
-      ... on ProductVariant {
-        id
-        availableForSale
-        currentlyNotInStock
-        quantityAvailable
-      }
-    }
-  }
-`;
+
 
 export async function createShopifyCheckout(lines: CartLine[]) {
   const [apiVersion, publicToken2, publicToken, customerPrivateToken, privateToken2, privateToken, privateToken1] = await Promise.all([
@@ -78,14 +67,20 @@ export async function createShopifyCheckout(lines: CartLine[]) {
   const supabase = await createClient();
   const { data: approvedVariants, error: approvalError } = await supabase
     .from('product_variants')
-    .select('shopify_variant_gid,products!inner(status,storefront_published)')
+    .select('shopify_variant_gid,inventory_quantity,available_for_sale,products!inner(status,storefront_published)')
     .in('shopify_variant_gid', normalized.map(line => line.merchandiseId))
     .eq('products.status', 'active')
     .eq('products.storefront_published', true);
   if (approvalError) throw new Error('Supabase could not verify storefront publication. Checkout was stopped.');
-  const approvedIds = new Set((approvedVariants ?? []).map(item => item.shopify_variant_gid));
-  if (normalized.some(line => !approvedIds.has(line.merchandiseId))) {
-    throw new Error('One or more items are not approved for the VendraHub storefront. Refresh your shopping bag.');
+  const approvedById = new Map((approvedVariants ?? []).map(item => [item.shopify_variant_gid, item]));
+  for (const line of normalized) {
+    const variant = approvedById.get(line.merchandiseId);
+    if (!variant || variant.available_for_sale !== true) {
+      throw new Error('One or more items are not approved or available for the VendraHub storefront. Refresh your shopping bag.');
+    }
+    if (variant.inventory_quantity !== null && variant.inventory_quantity !== undefined && variant.inventory_quantity < line.quantity) {
+      throw new Error('One or more items no longer have the requested quantity in the Supabase inventory record. Refresh your shopping bag.');
+    }
   }
 
   let lastAuthStatus: number | null = null;
@@ -93,38 +88,6 @@ export async function createShopifyCheckout(lines: CartLine[]) {
   // Keep that as the final attempt if every configured token is rejected.
   for (const candidate of [...tokenCandidates, { token: '', header: '' }]) {
     const endpoint = `https://${shopifyDomain}/api/${version}/graphql.json`;
-    const stockResponse = await fetch(endpoint, {
-      method: 'POST',
-      headers: candidate.header ? { 'Content-Type': 'application/json', [candidate.header]: candidate.token } : { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: VARIANT_STOCK_QUERY, variables: { ids: normalized.map(line => line.merchandiseId) } }),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (stockResponse.status === 401 || stockResponse.status === 403) {
-      lastAuthStatus = stockResponse.status;
-      continue;
-    }
-    if (!stockResponse.ok) throw new Error(`Shopify stock validation is unavailable (${stockResponse.status}).`);
-    const stockPayload = await stockResponse.json() as {
-      data?: { nodes?: Array<{ id: string; availableForSale: boolean; currentlyNotInStock: boolean; quantityAvailable: number | null } | null> };
-      errors?: Array<{ message?: string }>;
-    };
-    if (stockPayload.errors?.length) {
-      if (stockPayload.errors.some(item => /access denied|unauthorized|forbidden/i.test(item.message ?? ''))) {
-        lastAuthStatus = 403;
-        continue;
-      }
-      throw new Error('Shopify could not verify current stock. Checkout was stopped.');
-    }
-    const stockNodes = stockPayload.data?.nodes;
-    if (!Array.isArray(stockNodes)) throw new Error('Shopify returned no stock verification. Checkout was stopped.');
-    for (const line of normalized) {
-      const stock = stockNodes.find(item => item?.id === line.merchandiseId);
-      if (!stock || !stock.availableForSale || (!stock.currentlyNotInStock && (stock.quantityAvailable === null || stock.quantityAvailable < line.quantity))) {
-        throw new Error('One or more items are no longer available in the requested quantity. Refresh your shopping bag and try again.');
-      }
-    }
-
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: candidate.header ? {
