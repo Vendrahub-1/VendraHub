@@ -102,7 +102,7 @@ export default function ProductsManager() {
      await load();
      return;
     }
-    cursor = data.nextCursor;
+    cursor = data.nextCursor ?? null;
     if (!cursor) throw new Error('Shopify returned another page without a continuation cursor.');
     setNotice('Synchronised ' + totalProducts + ' products so far…');
    }
