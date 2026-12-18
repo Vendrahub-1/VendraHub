@@ -87,9 +87,18 @@ export async function POST(request: Request) {
     webhook_id: eventId, topic, shop_domain: shop, status: 'processing',
   });
   if (claimError) {
-    if (claimError.code === '23505') return Response.json({ ok: true, duplicate: true });
-    console.error('Could not claim Shopify webhook:', claimError.message);
-    return Response.json({ error: 'Webhook event could not be recorded.' }, { status: 503 });
+    if (claimError.code === '23505') {
+      const { data: prior } = await supabase.from('shopify_webhook_events')
+        .select('status').eq('webhook_id', eventId).maybeSingle();
+      if (prior?.status !== 'failed') return Response.json({ ok: true, duplicate: true });
+      const { error: retryError } = await supabase.from('shopify_webhook_events')
+        .update({ status: 'processing', error: null, received_at: new Date().toISOString() })
+        .eq('webhook_id', eventId).eq('status', 'failed');
+      if (retryError) return Response.json({ error: 'Failed webhook could not be reclaimed.' }, { status: 503 });
+    } else {
+      console.error('Could not claim Shopify webhook:', claimError.message);
+      return Response.json({ error: 'Webhook event could not be recorded.' }, { status: 503 });
+    }
   }
 
   try {
