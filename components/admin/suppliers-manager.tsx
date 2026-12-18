@@ -27,7 +27,7 @@ type ShopifyStoreState = {
   error: string;
 };
 
-const TARGET_STORE_DOMAIN = 'cgexzb-0z.myshopify.com';
+const TARGET_STORE_DOMAIN = 'vendrahub-jwhcmopf.myshopify.com';
 const SHOPIFY_ADMIN = 'https://admin.shopify.com/store/cgexzb-0z';
 
 const initial: ConnectionState = {
