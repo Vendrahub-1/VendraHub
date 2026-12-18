@@ -10,6 +10,14 @@ type ShopifyVariant = {
   inventoryQuantity?: number | null;
   availableForSale?: boolean;
   selectedOptions?: Array<{ name: string; value: string }>;
+  inventoryItem?: {
+    id: string;
+    inventoryLevels?: { nodes: Array<{
+      id: string;
+      location: { id: string; name: string };
+      quantities: Array<{ name: string; quantity: number }>;
+    }> };
+  };
 };
 
 type ShopifyProduct = {
@@ -22,6 +30,12 @@ type ShopifyProduct = {
   status: string;
   tags?: string[];
   updatedAt?: string;
+  media?: { nodes: Array<{
+    id: string;
+    mediaContentType: string;
+    status: string;
+    preview?: { image?: { url: string; altText?: string | null } | null } | null;
+  }> };
   variants?: { nodes: ShopifyVariant[] };
 };
 
@@ -88,6 +102,7 @@ export async function syncShopifyProductToSupabase(
   const productId = productResult.data.id as string;
 
   const variants = product.variants?.nodes ?? [];
+  const variantIds = new Map<string, string>();
   if (variants.length) {
     const rows = variants.map((variant) => ({
       product_id: productId,
@@ -96,12 +111,57 @@ export async function syncShopifyProductToSupabase(
       title: variant.title,
       price: Number(variant.price),
       currency: currencyCode,
+      inventory_quantity: variant.inventoryQuantity ?? null,
+      available_for_sale: variant.availableForSale ?? null,
       shopify_payload: variant,
     }));
     const variantResult = await supabase.from('product_variants').upsert(rows, {
       onConflict: 'shopify_variant_gid',
-    });
+    }).select('id,shopify_variant_gid');
     throwDbError('product variant', variantResult.error);
+    for (const row of variantResult.data ?? []) variantIds.set(row.shopify_variant_gid, row.id);
+  }
+
+  // Shopify media is mirrored as normalized image rows as well as in the product JSON payload.
+  const imageRows = (product.media?.nodes ?? [])
+    .filter((media) => media.mediaContentType === 'IMAGE' && Boolean(media.preview?.image?.url))
+    .map((media, position) => ({
+      product_id: productId,
+      shopify_media_gid: media.id,
+      image_url: media.preview!.image!.url,
+      alt_text: media.preview!.image!.altText ?? product.title,
+      position,
+    }));
+  if (imageRows.length) {
+    const imageResult = await supabase.from('product_images').upsert(imageRows, {
+      onConflict: 'shopify_media_gid',
+    });
+    throwDbError('product image', imageResult.error);
+  }
+
+  // Store each Shopify location's available quantity against the matching local variant.
+  for (const variant of variants) {
+    const localVariantId = variantIds.get(variant.id);
+    if (!localVariantId) continue;
+    const levels = variant.inventoryItem?.inventoryLevels?.nodes ?? [];
+    for (const level of levels) {
+      const locationResult = await supabase.from('inventory_locations').upsert({
+        shopify_location_gid: level.location.id,
+        name: level.location.name,
+        location_type: 'owned',
+      }, { onConflict: 'shopify_location_gid' }).select('id').single();
+      throwDbError('inventory location', locationResult.error);
+      if (!locationResult.data) throw new Error('Supabase inventory location sync returned no row.');
+      const available = level.quantities.find((quantity) => quantity.name === 'available')?.quantity ?? 0;
+      const inventoryResult = await supabase.from('inventory_items').upsert({
+        variant_id: localVariantId,
+        location_id: locationResult.data.id,
+        available_quantity: available,
+        supplier_reported: false,
+        checked_at: new Date().toISOString(),
+      }, { onConflict: 'variant_id,location_id' });
+      throwDbError('inventory level', inventoryResult.error);
+    }
   }
   return productResult.data.shopify_payload ?? product;
 }
