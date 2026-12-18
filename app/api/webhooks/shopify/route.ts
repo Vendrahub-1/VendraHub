@@ -48,11 +48,9 @@ const ORDER_QUERY = `query WebhookOrder($id: ID!) {
     totalTaxSet { shopMoney { amount } }
     customer { id displayName defaultEmailAddress { emailAddress } }
     fulfillments(first: 50) {
-      nodes {
-        id status createdAt updatedAt
-        trackingInfo { company number url }
-        lineItems(first: 100) { nodes { id quantity } }
-      }
+      id status displayStatus createdAt updatedAt deliveredAt inTransitAt estimatedDeliveryAt
+      trackingInfo { company number url }
+      fulfillmentLineItems(first: 100) { nodes { id quantity lineItem { id } } }
     }
     lineItems(first: 250) { nodes { id title quantity sku product { id } variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } } } }
   }
