@@ -90,9 +90,9 @@ export default function ProductsManager() {
   let totalProducts = 0; let totalVariants = 0; let totalImages = 0;
   try {
    for (let batch = 0; batch < 30; batch += 1) {
-    const url = '/api/admin/shopify/sync?pages=5' + (cursor ? '&after=' + encodeURIComponent(cursor) : '');
-    const response = await fetch(url, { method: 'POST', cache: 'no-store' });
-    const data = await response.json();
+    const requestUrl: string = '/api/admin/shopify/sync?pages=5' + (cursor ? '&after=' + encodeURIComponent(cursor) : '');
+    const response: Response = await fetch(requestUrl, { method: 'POST', cache: 'no-store' });
+    const data: { syncedProducts?: number; syncedVariants?: number; syncedImages?: number; success?: boolean; hasNextPage?: boolean; nextCursor?: string | null; error?: string } = await response.json();
     totalProducts += Number(data.syncedProducts ?? 0);
     totalVariants += Number(data.syncedVariants ?? 0);
     totalImages += Number(data.syncedImages ?? 0);
