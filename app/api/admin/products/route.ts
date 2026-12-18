@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000 || String(offset) !== after) return json({ error: 'Invalid product pagination cursor.' }, 400);
   try {
     let query = auth.supabase.from('products')
-      .select('shopify_payload,currency,status,title,updated_at,storefront_published', { count: 'exact' })
+      .select('id,shopify_product_gid,title,handle,description,vendor,product_type,currency,status,updated_at,storefront_published,markup_percent,shopify_payload,product_variants(id,shopify_variant_gid,title,price,currency,supplier_sku,inventory_quantity,available_for_sale,shopify_payload),product_images(image_url,alt_text,position)', { count: 'exact' })
       .order('updated_at', { ascending: false })
       .range(offset, offset + 39);
     if (status === 'ACTIVE' || status === 'DRAFT' || status === 'ARCHIVED') query = query.eq('status', status.toLowerCase());
@@ -81,12 +81,42 @@ export async function GET(request: NextRequest) {
     if (error) throw new Error('Supabase product catalogue read failed: ' + error.message);
     const rows = data ?? [];
     const products = rows.map(row => {
-      const product = (row.shopify_payload ?? {}) as ProductNode;
+      const source = (row.shopify_payload ?? {}) as Partial<ProductNode>;
+      const variants = (row.product_variants ?? []).map(variant => {
+        const variantPayload = (variant.shopify_payload ?? {}) as Record<string, unknown>;
+        const selectedOptions = Array.isArray(variantPayload.selectedOptions) ? variantPayload.selectedOptions : [];
+        return {
+          id: variant.shopify_variant_gid ?? variant.id,
+          title: variant.title ?? 'Default',
+          price: String(variant.price ?? 0),
+          sku: variant.supplier_sku ?? (typeof variantPayload.sku === 'string' ? variantPayload.sku : null),
+          inventoryQuantity: variant.inventory_quantity ?? null,
+          availableForSale: variant.available_for_sale ?? ((variant.inventory_quantity ?? 0) > 0),
+          selectedOptions,
+        };
+      });
+      const images = [...(row.product_images ?? [])].sort((a, b) => a.position - b.position);
+      const firstImage = images[0];
+      const payloadImage = source.featuredMedia?.image ?? null;
+      const productId = row.shopify_product_gid ?? row.id;
       return {
-        ...product,
-        featuredImage: product.featuredMedia?.image ?? null,
+        ...source,
+        id: productId,
+        title: row.title,
+        handle: row.handle ?? source.handle ?? '',
+        descriptionHtml: row.description ?? source.descriptionHtml ?? '',
+        vendor: row.vendor ?? source.vendor ?? '—',
+        productType: row.product_type ?? source.productType ?? '',
+        status: String(row.status ?? 'draft').toUpperCase(),
+        tags: source.tags ?? [],
+        featuredImage: firstImage ? { url: firstImage.image_url, altText: firstImage.alt_text } : payloadImage,
+        media: source.media ?? { nodes: [] },
+        options: source.options ?? [],
+        variants: { nodes: variants },
         onlineStorePublished: row.storefront_published === true,
         storefrontPublished: row.storefront_published === true,
+        markupPercent: Number(row.markup_percent ?? 30),
+        supplierCurrency: row.currency ?? variants[0]?.currency ?? 'USD',
       };
     });
     const hasNextPage = offset + rows.length < (count ?? 0);
