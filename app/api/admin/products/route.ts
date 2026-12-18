@@ -19,7 +19,7 @@ type ProductNode = {
   media: { nodes: Array<{ id: string; mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
   resourcePublicationsV2: { nodes: Array<{ isPublished: boolean; publication: { catalog: { title: string } | null } }> };
   options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
-  variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }>; inventoryItem: { id: string; inventoryLevels: { nodes: Array<{ id: string; location: { id: string; name: string }; quantities: Array<{ name: string; quantity: number }> }> } } }> };
+  variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
 };
 type ProductList = { shop: { currencyCode: string }; products: { nodes: ProductNode[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } };
 
@@ -32,7 +32,7 @@ const LIST_QUERY = `
     media(first: 100) { nodes { id mediaContentType status preview { image { url altText } } } }
     resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
     options { id name position optionValues { id name } }
-    variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } inventoryItem { id inventoryLevels(first: 100) { nodes { id location { id name } quantities(names: ["available"]) { name quantity } } } } } }
+    variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
    }
    pageInfo { hasNextPage endCursor }
   }
