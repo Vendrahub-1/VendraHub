@@ -87,19 +87,34 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Webhook receiver is not configured.' }, { status: 503 });
   }
 
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return Response.json({ error: 'Webhook body is not valid JSON.' }, { status: 400 });
+  }
+
   const supabase = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  let attemptCount = 1;
+  const attemptedAt = new Date().toISOString();
   const { error: claimError } = await supabase.from('shopify_webhook_events').insert({
     webhook_id: eventId, topic, shop_domain: shop, status: 'processing',
+    raw_payload: payload, attempt_count: attemptCount, last_attempt_at: attemptedAt,
   });
   if (claimError) {
     if (claimError.code === '23505') {
       const { data: prior } = await supabase.from('shopify_webhook_events')
-        .select('status').eq('webhook_id', eventId).maybeSingle();
+        .select('status,attempt_count').eq('webhook_id', eventId).maybeSingle();
       if (prior?.status !== 'failed') return Response.json({ ok: true, duplicate: true });
+      attemptCount = Number(prior?.attempt_count ?? 0) + 1;
       const { error: retryError } = await supabase.from('shopify_webhook_events')
-        .update({ status: 'processing', error: null, received_at: new Date().toISOString() })
+        .update({
+          status: 'processing', error: null, error_code: null, next_retry_at: null,
+          attempt_count: attemptCount, last_attempt_at: attemptedAt, received_at: attemptedAt,
+          raw_payload: payload,
+        })
         .eq('webhook_id', eventId).eq('status', 'failed');
       if (retryError) return Response.json({ error: 'Failed webhook could not be reclaimed.' }, { status: 503 });
     } else {
@@ -109,7 +124,6 @@ export async function POST(request: Request) {
   }
 
   try {
-    const payload = JSON.parse(raw) as Record<string, unknown>;
     const numericId = typeof payload.id === 'number' || typeof payload.id === 'string' ? String(payload.id) : '';
     const productId = typeof payload.product_id === 'number' || typeof payload.product_id === 'string' ? String(payload.product_id) : '';
     const toGid = (type: string, id: string) => id.startsWith('gid://') ? id : `gid://shopify/${type}/${id}`;
@@ -189,15 +203,22 @@ export async function POST(request: Request) {
       throw new Error(`Unsupported Shopify webhook topic: ${topic}`);
     }
 
-    await supabase.from('shopify_webhook_events').update({
+    const { error: completeError } = await supabase.from('shopify_webhook_events').update({
       status: 'processed', processed_at: new Date().toISOString(), error: null,
+      error_code: null, next_retry_at: null,
     }).eq('webhook_id', eventId);
+    if (completeError) throw new Error('Webhook succeeded but its ledger could not be marked processed: ' + completeError.message);
     return Response.json({ ok: true, topic, eventId });
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 500) : 'Unknown webhook processing error.';
-    await supabase.from('shopify_webhook_events').update({ status: 'failed', error: message })
-      .eq('webhook_id', eventId);
-    console.error('Shopify webhook processing failed:', message);
+    const retryDelayMinutes = Math.min(60, 2 ** Math.min(attemptCount, 6));
+    const nextRetryAt = new Date(Date.now() + retryDelayMinutes * 60_000).toISOString();
+    const { error: logError } = await supabase.from('shopify_webhook_events').update({
+      status: 'failed', error: message, error_code: 'PROCESSING_FAILED',
+      last_error_at: new Date().toISOString(), next_retry_at: nextRetryAt,
+    }).eq('webhook_id', eventId);
+    if (logError) console.error('Shopify webhook failure could not be persisted:', logError.message);
+    console.error('Shopify webhook processing failed:', { eventId, topic, attemptCount, nextRetryAt, message });
     return Response.json({ error: 'Webhook processing failed; event recorded for reconciliation.' }, { status: 500 });
   }
 }
