@@ -168,7 +168,7 @@ export async function syncShopifyOrderToSupabase(supabase: DbClient, order: Shop
     fulfillment_status: order.displayFulfillmentStatus ?? 'UNFULFILLED',
     ...(order.customer?.id ? { shopify_customer_gid: order.customer.id } : {}),
     ...(order.customer?.defaultEmailAddress?.emailAddress ? { customer_email: order.customer.defaultEmailAddress.emailAddress } : {}),
-    tracking_number: order.fulfillments?.nodes?.flatMap((fulfillment) => fulfillment.trackingInfo ?? [])
+    tracking_number: order.fulfillments?.flatMap((fulfillment) => fulfillment.trackingInfo ?? [])
       .map((tracking) => tracking.number).find(Boolean) ?? null,
     placed_at: order.createdAt,
     synced_at: new Date().toISOString(),
