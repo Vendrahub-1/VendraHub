@@ -181,7 +181,7 @@ export async function POST(request: NextRequest) {
   let createdProductId: string | null = null;
   try {
     const created = await shopifyAdminGraphql<{ productCreate: { product: { id: string; title: string; status: string; variants: { nodes: Array<{ id: string }> } } | null; userErrors: Array<{ field: string[] | null; message: string }> } }>(CREATE_MUTATION, {
-      product: { title: input.title, descriptionHtml: input.description, vendor: input.vendor, productType: input.productType, tags: input.tags, status: 'DRAFT' },
+      product: { title: input.title, descriptionHtml: input.description, vendor: input.vendor, productType: input.productType, tags: input.tags, status: 'ACTIVE' },
     });
     const result = created.productCreate;
     if (result.userErrors.length || !result.product) return json({ error: result.userErrors.map(item => item.message).join(' ') || 'Shopify did not create the product.' }, 422);
@@ -212,18 +212,18 @@ export async function POST(request: NextRequest) {
       }
     }
     const mirror = await shopifyAdminGraphql<{ shop: { currencyCode: string }; product: ProductNode | null }>(PRODUCT_MIRROR_QUERY, { id: result.product.id });
-    if (!mirror.product) return json({ error: 'Shopify created the draft, but it could not be loaded into the Supabase catalogue mirror. Refresh the product sync before retrying.', partial: true, productId: result.product.id }, 502);
+    if (!mirror.product) return json({ error: 'Shopify created the product, but it could not be loaded into the Supabase catalogue mirror. Refresh the product sync before retrying.', partial: true, productId: result.product.id }, 502);
     const mirroredProduct = await syncShopifyProductToSupabase(auth.supabase, mirror.product, mirror.shop.currencyCode);
-    await recordAudit(auth.supabase, auth.user.id, 'product.created_draft', result.product.id, { title: input.title, supabaseMirrored: true });
+    await recordAudit(auth.supabase, auth.user.id, 'product.created', result.product.id, { title: input.title, supabaseMirrored: true });
     createdProductId = null;
-    return json({ product: mirroredProduct, message: 'Product created as a draft. Review it and publish when ready.', source: 'supabase_mirror' }, 201);
+    return json({ product: mirroredProduct, message: 'Product created and mirrored to Supabase. Active USD products are automatically published to VendraHub.', source: 'supabase_mirror' }, 201);
   } catch (error) {
     if (createdProductId) {
       try {
         const rollback = await shopifyAdminGraphql<{ productDelete: { deletedProductId: string | null; userErrors: Array<{ message: string }> } }>(DELETE_CREATED_PRODUCT, { id: createdProductId });
-        if (rollback.productDelete.userErrors.length || !rollback.productDelete.deletedProductId) return json({ error: 'Product creation failed after Shopify created a draft, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
+        if (rollback.productDelete.userErrors.length || !rollback.productDelete.deletedProductId) return json({ error: 'Product creation failed after Shopify created a product, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
       } catch {
-        return json({ error: 'Product creation failed after Shopify created a draft, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
+        return json({ error: 'Product creation failed after Shopify created a product, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
       }
     }
     console.error('Shopify product create failed:', error instanceof Error ? error.message : String(error));
