@@ -1,3 +1,5 @@
+import { createClient } from '@/lib/supabase/server';
+
 async function runtimeEnv(name: string): Promise<string | undefined> {
   try {
     const { env } = await import('cloudflare:workers');
@@ -71,6 +73,20 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     }
     return { merchandiseId: line.merchandiseId, quantity: line.quantity };
   });
+
+  // Enforce Supabase publication approval before any checkout operation.
+  const supabase = await createClient();
+  const { data: approvedVariants, error: approvalError } = await supabase
+    .from('product_variants')
+    .select('shopify_variant_gid,products!inner(status,storefront_published)')
+    .in('shopify_variant_gid', normalized.map(line => line.merchandiseId))
+    .eq('products.status', 'active')
+    .eq('products.storefront_published', true);
+  if (approvalError) throw new Error('Supabase could not verify storefront publication. Checkout was stopped.');
+  const approvedIds = new Set((approvedVariants ?? []).map(item => item.shopify_variant_gid));
+  if (normalized.some(line => !approvedIds.has(line.merchandiseId))) {
+    throw new Error('One or more items are not approved for the VendraHub storefront. Refresh your shopping bag.');
+  }
 
   let lastAuthStatus: number | null = null;
   // Storefront API permits public product/cart operations without a token.
