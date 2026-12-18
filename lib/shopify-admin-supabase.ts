@@ -4,8 +4,8 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/lib/supabase/config';
 export function safeProviderMessage(value: unknown): string {
   return String(value ?? 'Unknown provider error')
     .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-    .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-    .replace(/[\\r\\n]+/g, ' ')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[\r\n]+/g, ' ')
     .slice(0, 240);
 }
 
@@ -16,7 +16,7 @@ export async function shopifyAdminGraphql<T>(query: string, variables?: Record<s
   const { data: { session }, error: sessionError } = await supabase.auth.getSession();
   if (sessionError || !session?.access_token) throw new Error('A verified administrator session is required for the Supabase Shopify gateway.');
 
-  const response = await fetch(SUPABASE_URL.replace(/\\/$/, '') + '/functions/v1/shopify-admin?action=graphql', {
+  const response = await fetch(SUPABASE_URL.replace(/\/+$/, '') + '/functions/v1/shopify-admin?action=graphql', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
