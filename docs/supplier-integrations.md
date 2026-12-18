@@ -4,7 +4,7 @@ The VendraHub Admin Dashboard exposes the supplier integrations at **Admin → S
 
 ## Shopify store guard
 
-The supplier dashboard checks the Shopify Admin API identity before it runs supplier connection checks. The expected store is `cgexzb-0z.myshopify.com`. If the API reports a different store, supplier checks remain disabled.
+The supplier dashboard checks the Shopify Admin API identity before it runs supplier connection checks. The expected store is `vendrahub-jwhcmopf.myshopify.com`. If the API reports a different store, supplier checks remain disabled.
 
 ## Supplier apps
 
