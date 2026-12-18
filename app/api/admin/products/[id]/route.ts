@@ -27,7 +27,7 @@ async function ownerSession() {
 }
 type ProductInput = {
  title?: string; description?: string; vendor?: string; productType?: string; tags?: string[];
- price?: string | number; sku?: string; imageUrl?: string;
+ price?: string | number; sku?: string; imageUrl?: string; markupPercent?: number;
  variants?: Array<{ id: string; price: string | number; sku?: string }>;
 };
 type ShopifyProduct = { id: string; title: string; status: string; variants: { nodes: Array<{ id: string }> } };
@@ -155,6 +155,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
    }
   }
   const mirroredProduct = await mirrorProduct(auth.supabase, id);
+  if (markupPercent !== undefined) {
+   const { error: markupError } = await auth.supabase.from('products').update({ markup_percent: markupPercent }).eq('shopify_product_gid', id);
+   if (markupError) throw new Error('Product details were saved, but the VendraHub markup could not be saved. Refresh and retry the markup change.');
+  }
   await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: 'product.updated', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { title, variantCount: updates.length, imageAdded: Boolean(imageUrl) } });
   return json({ product: mirroredProduct, message: 'Product details and variant prices/SKUs saved.', source: 'supabase_mirror' });
  } catch (error) {
