@@ -230,8 +230,8 @@ export async function POST(request: NextRequest) {
     console.error('Shopify product create failed:', detail);
     const safeDetail = detail
       .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
-      .replace(/(Bearer\\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
-      .replace(/[\\r\\n]+/g, ' ')
+      .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+      .replace(/[\r\n]+/g, ' ')
       .slice(0, 240);
     return json({
       error: 'Product creation failed: ' + safeDetail,
