@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000 || String(offset) !== after) return json({ error: 'Invalid product pagination cursor.' }, 400);
   try {
     let query = auth.supabase.from('products')
-      .select('shopify_payload,currency,status,title,updated_at', { count: 'exact' })
+      .select('shopify_payload,currency,status,title,updated_at,storefront_published', { count: 'exact' })
       .order('updated_at', { ascending: false })
       .range(offset, offset + 39);
     if (status === 'ACTIVE' || status === 'DRAFT' || status === 'ARCHIVED') query = query.eq('status', status.toLowerCase());
@@ -85,9 +85,8 @@ export async function GET(request: NextRequest) {
       return {
         ...product,
         featuredImage: product.featuredMedia?.image ?? null,
-        onlineStorePublished: product.resourcePublicationsV2?.nodes?.some(item =>
-          item.isPublished && /online store/i.test(item.publication.catalog?.title ?? '')
-        ) ?? false,
+        onlineStorePublished: row.storefront_published === true,
+        storefrontPublished: row.storefront_published === true,
       };
     });
     const hasNextPage = offset + rows.length < (count ?? 0);
