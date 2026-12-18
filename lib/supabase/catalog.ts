@@ -86,7 +86,7 @@ const CATALOG_SELECT = 'shopify_product_gid,title,handle,description,status,curr
 export async function listSupabaseCatalogProducts(search = '', limit = 100): Promise<SupabaseCatalogProduct[]> {
   const supabase = await createClient();
   let query = supabase.from('products').select(CATALOG_SELECT)
-    .eq('status', 'active').order('updated_at', { ascending: false })
+    .eq('status', 'active').eq('storefront_published', true).order('updated_at', { ascending: false })
     .limit(Math.min(Math.max(Math.floor(limit), 1), 100));
   const term = search.trim().slice(0, 100);
   if (term) query = query.ilike('title', '%' + term.replace(/[%_]/g, '\\$&') + '%');
@@ -100,7 +100,7 @@ export async function getSupabaseCatalogProductByHandle(handle: string): Promise
   if (!/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(safeHandle)) return null;
   const supabase = await createClient();
   const { data, error } = await supabase.from('products').select(CATALOG_SELECT)
-    .eq('status', 'active').eq('handle', safeHandle).maybeSingle();
+    .eq('status', 'active').eq('storefront_published', true).eq('handle', safeHandle).maybeSingle();
   if (error) throw new Error('Supabase product detail read failed: ' + error.message);
   return data ? mapProduct(data as unknown as CatalogRow) : null;
 }
@@ -110,7 +110,7 @@ export async function getSupabaseCatalogProductsByIds(ids: string[]): Promise<Su
   if (!safeIds.length) return [];
   const supabase = await createClient();
   const { data, error } = await supabase.from('products').select(CATALOG_SELECT)
-    .eq('status', 'active').in('shopify_product_gid', safeIds);
+    .eq('status', 'active').eq('storefront_published', true).in('shopify_product_gid', safeIds);
   if (error) throw new Error('Supabase wishlist product read failed: ' + error.message);
   return ((data ?? []) as unknown as CatalogRow[]).map(mapProduct);
 }
