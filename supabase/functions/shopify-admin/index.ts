@@ -104,7 +104,15 @@ async function shopifyGraphQL(query: string, variables: Record<string, unknown> 
       });
       const tokenPayload = await tokenResponse.json().catch(() => ({}));
       if (!tokenResponse.ok || typeof tokenPayload?.access_token !== "string") {
-        return { ok: false as const, status: 503, error: "shopify_admin_token_exchange_failed", provider_status: tokenResponse.status };
+        const providerError = String(tokenPayload?.error ?? "unknown").slice(0, 80);
+        const providerMessage = String(tokenPayload?.error_description ?? tokenPayload?.error ?? "Shopify token exchange was rejected.")
+          .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, "[REDACTED_TOKEN]")
+          .replace(/[\\r\\n]+/g, " ")
+          .slice(0, 180);
+        return {
+          ok: false as const, status: 503, error: "shopify_admin_token_exchange_failed",
+          provider_status: tokenResponse.status, provider_error: providerError, provider_message: providerMessage,
+        };
       }
       token = tokenPayload.access_token;
     }
