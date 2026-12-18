@@ -7,5 +7,4 @@ alter table public.product_images
   add column if not exists shopify_media_gid text;
 
 create unique index if not exists product_images_shopify_media_gid_uidx
-  on public.product_images (shopify_media_gid)
-  where shopify_media_gid is not null;
+  on public.product_images (shopify_media_gid);
