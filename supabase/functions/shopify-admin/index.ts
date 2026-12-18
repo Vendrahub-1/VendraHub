@@ -74,9 +74,30 @@ async function authorizeAdmin(req: Request): Promise<{ ok: true } | { ok: false;
   }
 }
 
+async function exchangeShopifyToken(domain: string, clientId: string, clientSecret: string) {
+  const tokenResponse = await fetch(\`https://\${domain}/admin/oauth/access_token\`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const tokenPayload = await tokenResponse.json().catch(() => ({}));
+  if (!tokenResponse.ok || typeof tokenPayload?.access_token !== "string") {
+    return {
+      ok: false as const,
+      provider_status: tokenResponse.status,
+      provider_error: String(tokenPayload?.error ?? "unknown").slice(0, 80),
+      provider_message: String(tokenPayload?.error_description ?? tokenPayload?.error ?? "Shopify token exchange was rejected.")
+        .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, "[REDACTED_TOKEN]")
+        .replace(/[\r\n]+/g, " ")
+        .slice(0, 180),
+    };
+  }
+  return { ok: true as const, token: tokenPayload.access_token as string };
+}
+
 async function shopifyGraphQL(query: string, variables: Record<string, unknown> = {}) {
-  // Pin outbound Shopify requests to the approved store. Do not require a duplicate
-  // SHOPIFY_STORE_DOMAIN secret: the store is deliberately fixed here.
+  // Pin outbound Shopify requests to the approved store.
   const domain = "vendrahub-jwhcmopf.myshopify.com";
   const staticToken = Deno.env.get("SHOPIFY_ADMIN_ACCESS_TOKEN")?.trim();
   const clientId = Deno.env.get("SHOPIFY_CLIENT_ID_v2")?.trim()
@@ -89,56 +110,67 @@ async function shopifyGraphQL(query: string, variables: Record<string, unknown> 
   if (!staticToken && (!clientId || !clientSecret)) {
     return { ok: false as const, status: 503, error: "shopify_admin_configuration_missing" };
   }
-  // Prefer the merchant-installed Admin API access token when present. The previous
-  // implementation always attempted client_credentials whenever client ID/secret
-  // existed, overriding a valid access token and causing product writes to fail
-  // when that exchange was unavailable or the app installation context differed.
+
   let token = staticToken ?? "";
+  let authSource = staticToken ? "stored_access_token" : "client_credentials";
   try {
     if (!staticToken && clientId && clientSecret) {
-      const tokenResponse = await fetch(`https://${domain}/admin/oauth/access_token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
-        signal: AbortSignal.timeout(15000),
-      });
-      const tokenPayload = await tokenResponse.json().catch(() => ({}));
-      if (!tokenResponse.ok || typeof tokenPayload?.access_token !== "string") {
-        const providerError = String(tokenPayload?.error ?? "unknown").slice(0, 80);
-        const providerMessage = String(tokenPayload?.error_description ?? tokenPayload?.error ?? "Shopify token exchange was rejected.")
-          .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, "[REDACTED_TOKEN]")
-          .replace(/[\\r\\n]+/g, " ")
-          .slice(0, 180);
+      const exchanged = await exchangeShopifyToken(domain, clientId, clientSecret);
+      if (!exchanged.ok) {
         return {
-          ok: false as const, status: 503, error: "shopify_admin_token_exchange_failed",
-          provider_status: tokenResponse.status, provider_error: providerError, provider_message: providerMessage,
+          ok: false as const, status: 502, error: "shopify_admin_token_exchange_failed",
+          provider_status: exchanged.provider_status,
+          provider_error: exchanged.provider_error,
+          provider_message: exchanged.provider_message,
         };
       }
-      token = tokenPayload.access_token;
+      token = exchanged.token;
     }
-    const response = await fetch(`https://${domain}/admin/api/${version}/graphql.json`, {
+
+    const requestGraphQL = (accessToken: string) => fetch(\`https://\${domain}/admin/api/\${version}/graphql.json\`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Shopify-Access-Token": token,
-      },
+      headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": accessToken },
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(15000),
     });
+
+    let response = await requestGraphQL(token);
+
+    // A stale/revoked stored token must not permanently block the app credentials
+    // already configured in Supabase. Retry once with a freshly exchanged token.
+    if (response.status === 401 && staticToken && clientId && clientSecret) {
+      const exchanged = await exchangeShopifyToken(domain, clientId, clientSecret);
+      if (!exchanged.ok) {
+        return {
+          ok: false as const, status: 502, error: "shopify_admin_token_refresh_failed",
+          provider_status: exchanged.provider_status,
+          provider_error: exchanged.provider_error,
+          provider_message: exchanged.provider_message,
+          auth_source: "stored_access_token_rejected",
+        };
+      }
+      token = exchanged.token;
+      authSource = "client_credentials_fallback";
+      response = await requestGraphQL(token);
+    }
+
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       return {
         ok: false as const,
-        status: response.status === 401 || response.status === 403 ? 502 : 502,
+        status: 502,
         error: response.status === 401 || response.status === 403 ? "shopify_auth_or_scope_error" : "shopify_api_error",
         provider_status: response.status,
+        auth_source: authSource,
+        provider_message: String(payload?.errors?.[0]?.message ?? payload?.error_description ?? payload?.error ?? "Shopify rejected the Admin API request.")
+          .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, "[REDACTED_TOKEN]")
+          .replace(/[\r\n]+/g, " ")
+          .slice(0, 180),
       };
     }
     if (Array.isArray(payload?.errors) && payload.errors.length) {
       return {
-        ok: false as const,
-        status: 502,
-        error: "shopify_graphql_error",
+        ok: false as const, status: 502, error: "shopify_graphql_error",
         details: payload.errors.slice(0, 3).map((e: Record<string, unknown>) => String(e.message ?? "GraphQL error").slice(0, 180)),
       };
     }
