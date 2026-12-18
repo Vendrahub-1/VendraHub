@@ -30,10 +30,10 @@ export async function shopifyAdminGraphql<T>(query: string, variables?: Record<s
     signal: AbortSignal.timeout(30000),
   });
   const payload = await response.json().catch(() => ({})) as {
-    ok?: boolean; data?: T; error?: string; details?: unknown; provider_status?: number;
+    ok?: boolean; data?: T; error?: string; details?: unknown; provider_status?: number; provider_error?: string; provider_message?: string;
   };
   if (!response.ok || payload.ok !== true || !payload.data) {
-    const detail = payload.details ? JSON.stringify(payload.details) : payload.error ?? 'Supabase Shopify gateway failed.';
+    const detail = payload.details ? JSON.stringify(payload.details) : [payload.error, payload.provider_status ? 'HTTP ' + payload.provider_status : '', payload.provider_error, payload.provider_message].filter(Boolean).join(': ') || 'Supabase Shopify gateway failed.';
     throw new Error('Supabase Shopify gateway (' + response.status + '): ' + safeProviderMessage(detail));
   }
   return payload.data;
