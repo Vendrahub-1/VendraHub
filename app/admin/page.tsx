@@ -27,6 +27,7 @@ export default async function AdminPage() {
     supabase.from('product_variants').select('inventory_quantity,available_for_sale'),
     supabase.from('product_images').select('id', { count: 'exact', head: true }),
     supabase.from('orders').select('id,order_number,total,currency,payment_status,fulfillment_status,placed_at').order('placed_at', { ascending: false }).limit(6),
+    supabase.from('orders').select('id', { count: 'exact', head: true }),
     supabase.from('customers').select('id', { count: 'exact', head: true }),
     supabase.from('shopify_customers').select('id', { count: 'exact', head: true }),
     supabase.from('support_tickets').select('id', { count: 'exact', head: true }),
@@ -34,7 +35,7 @@ export default async function AdminPage() {
     supabase.from('supplier_connections').select('supplier_code,connection_status', { count: 'exact' }).order('supplier_code'),
   ]);
 
-  const results = [productsResult, variantsResult, imagesResult, ordersResult, customersResult, shopifyCustomersResult, ticketsResult, auditResult, supplierResult];
+  const results = [productsResult, variantsResult, imagesResult, ordersResult, ordersCountResult, customersResult, shopifyCustomersResult, ticketsResult, auditResult, supplierResult];
   const hasError = results.some(result => result.error);
   const variants = variantsResult.data ?? [];
   const stockUnits = variants.reduce((sum, row) => sum + (Number.isFinite(row.inventory_quantity) ? Math.max(0, row.inventory_quantity ?? 0) : 0), 0);
@@ -42,7 +43,7 @@ export default async function AdminPage() {
   const value = (result: { count?: number | null; error: unknown }, fallback = 'Unavailable') => result.error ? fallback : String(result.count ?? 0);
   const productCount = value(productsResult);
   const imageCount = value(imagesResult);
-  const orderCount = value({ count: ordersResult.error ? null : ordersResult.data?.length ?? 0, error: ordersResult.error });
+  const orderCount = value(ordersCountResult);
   const customerCount = value(customersResult);
   const shopifyCustomerCount = value(shopifyCustomersResult);
   const ticketCount = value(ticketsResult);
