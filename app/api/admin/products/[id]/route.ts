@@ -11,7 +11,7 @@ const PRODUCT_MIRROR_QUERY = `
   product(id: $id) {
    id title handle descriptionHtml vendor productType status publishedAt tags
    featuredMedia { ... on MediaImage { image { url altText } } }
-   media(first: 20) { nodes { mediaContentType status preview { image { url altText } } } }
+   media(first: 100) { nodes { id mediaContentType status preview { image { url altText } } } }
    resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
    options { id name position optionValues { id name } }
    variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }

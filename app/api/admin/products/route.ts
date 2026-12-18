@@ -16,7 +16,7 @@ type ProductNode = {
   id: string; title: string; handle: string; descriptionHtml: string; vendor: string; productType: string;
   status: string; publishedAt: string | null; tags: string[];
   featuredMedia: { image: { url: string; altText: string | null } | null } | null;
-  media: { nodes: Array<{ mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
+  media: { nodes: Array<{ id: string; mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
   resourcePublicationsV2: { nodes: Array<{ isPublished: boolean; publication: { catalog: { title: string } | null } }> };
   options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
   variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
@@ -29,7 +29,7 @@ const LIST_QUERY = `
   products(first: $first, after: $after, query: $query, sortKey: UPDATED_AT, reverse: true) {
    nodes { id title handle descriptionHtml vendor productType status publishedAt tags
     featuredMedia { ... on MediaImage { image { url altText } } }
-    media(first: 20) { nodes { mediaContentType status preview { image { url altText } } } }
+    media(first: 100) { nodes { id mediaContentType status preview { image { url altText } } } }
     resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
     options { id name position optionValues { id name } }
     variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
