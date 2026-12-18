@@ -50,10 +50,14 @@ type ShopifyOrder = {
   fulfillments?: { nodes: Array<{
     id: string;
     status?: string | null;
+    displayStatus?: string | null;
     createdAt?: string | null;
     updatedAt?: string | null;
+    deliveredAt?: string | null;
+    inTransitAt?: string | null;
+    estimatedDeliveryAt?: string | null;
     trackingInfo?: Array<{ company?: string | null; number?: string | null; url?: string | null }>;
-    lineItems?: { nodes: Array<{ id: string; quantity: number }> };
+    fulfillmentLineItems?: { nodes: Array<{ id: string; quantity: number; lineItem: { id: string } }> };
   }> };
   lineItems: { nodes: Array<{
     id: string;
@@ -196,14 +200,17 @@ export async function syncShopifyOrderToSupabase(supabase: DbClient, order: Shop
     throwDbError('order line item', itemsResult.error);
   }
 
-  const fulfillments = order.fulfillments?.nodes ?? [];
+  const fulfillments = order.fulfillments ?? [];
   if (fulfillments.length) {
     const fulfillmentRows = fulfillments.map((fulfillment) => ({
       shopify_fulfillment_gid: fulfillment.id,
       order_id: orderResult.data.id,
-      status: fulfillment.status ?? null,
+      status: fulfillment.displayStatus ?? fulfillment.status ?? null,
       tracking_info: fulfillment.trackingInfo ?? [],
-      line_items: fulfillment.lineItems?.nodes ?? [],
+      line_items: fulfillment.fulfillmentLineItems?.nodes ?? [],
+      delivered_at: fulfillment.deliveredAt ?? null,
+      in_transit_at: fulfillment.inTransitAt ?? null,
+      estimated_delivery_at: fulfillment.estimatedDeliveryAt ?? null,
       shopify_payload: fulfillment,
       shopify_created_at: fulfillment.createdAt ?? null,
       shopify_updated_at: fulfillment.updatedAt ?? null,
