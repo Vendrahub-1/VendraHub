@@ -24,11 +24,14 @@ type ShopifyStoreState = {
   loading: boolean;
   verified: boolean;
   actualDomain: string;
+  scopes: Record<string, boolean> | null;
+  counts: Record<string, number> | null;
+  supabaseConnected: boolean | null;
   error: string;
 };
 
 const TARGET_STORE_DOMAIN = 'vendrahub-jwhcmopf.myshopify.com';
-const SHOPIFY_ADMIN = 'https://admin.shopify.com/store/cgexzb-0z';
+const SHOPIFY_ADMIN = 'https://admin.shopify.com/store/vendrahub-jwhcmopf';
 
 const initial: ConnectionState = {
   checked: false,
@@ -95,6 +98,9 @@ export default function SuppliersManager() {
     loading: true,
     verified: false,
     actualDomain: '',
+    scopes: null,
+    counts: null,
+    supabaseConnected: null,
     error: '',
   });
 
@@ -106,6 +112,8 @@ export default function SuppliersManager() {
         connected?: boolean;
         storeDomain?: string;
         storeName?: string;
+        scopes?: Record<string, boolean>;
+        supabase?: { connected?: boolean; counts?: Record<string, number> };
         error?: string;
       };
       if (!response.ok || payload.connected !== true) {
@@ -118,6 +126,9 @@ export default function SuppliersManager() {
           loading: false,
           verified: false,
           actualDomain,
+          scopes: payload.scopes ?? null,
+          counts: payload.supabase?.counts ?? null,
+          supabaseConnected: payload.supabase?.connected ?? null,
           error: `Connected store mismatch: expected ${TARGET_STORE_DOMAIN}, received ${actualDomain}.`,
         });
         return false;
@@ -127,6 +138,9 @@ export default function SuppliersManager() {
         loading: false,
         verified: true,
         actualDomain: payload.storeDomain,
+        scopes: payload.scopes ?? null,
+        counts: payload.supabase?.counts ?? null,
+        supabaseConnected: payload.supabase?.connected ?? null,
         error: '',
       });
       return true;
@@ -136,6 +150,9 @@ export default function SuppliersManager() {
         loading: false,
         verified: false,
         actualDomain: '',
+        scopes: null,
+        counts: null,
+        supabaseConnected: null,
         error: error instanceof Error ? error.message : 'Shopify store verification failed.',
       });
       return false;
@@ -251,6 +268,9 @@ export default function SuppliersManager() {
         </strong>
         <p>Expected: <code>{TARGET_STORE_DOMAIN}</code></p>
         {shopState.actualDomain && <p>Connected API store: <code>{shopState.actualDomain}</code></p>}
+        {shopState.supabaseConnected !== null && <p>Supabase record store: <strong>{shopState.supabaseConnected ? 'Connected' : 'Needs attention'}</strong></p>}
+        {shopState.counts && <p>Supabase records: {shopState.counts.products ?? 0} products · {shopState.counts.variants ?? 0} variants · {shopState.counts.customers ?? 0} customers · {shopState.counts.orders ?? 0} orders · {shopState.counts.fulfillments ?? 0} fulfilments</p>}
+        {shopState.scopes && <p>Shopify permissions: {Object.entries(shopState.scopes).map(([key, value]) => key + ' ' + (value ? '✓' : '✕')).join(' · ')}</p>}
         {shopState.error && <p role="alert">{shopState.error}</p>}
       </div>
 
