@@ -89,10 +89,11 @@ export async function listSupabaseCatalogProducts(search = '', limit = 100): Pro
     .eq('status', 'active').eq('storefront_published', true).order('updated_at', { ascending: false })
     .limit(Math.min(Math.max(Math.floor(limit), 1), 100));
   const term = search.trim().slice(0, 100);
-  if (term) query = query.ilike('title', '%' + term.replace(/[%_]/g, '\\$&') + '%');
   const { data, error } = await query;
   if (error) throw new Error('Supabase catalogue read failed: ' + error.message);
-  return ((data ?? []) as unknown as CatalogRow[]).map(mapProduct);
+  const rows = (data ?? []) as unknown as CatalogRow[];
+  const matches = term ? rows.filter(row => row.title.toLocaleLowerCase().includes(term.toLocaleLowerCase())) : rows;
+  return matches.slice(0, limit).map(mapProduct);
 }
 
 export async function getSupabaseCatalogProductByHandle(handle: string): Promise<SupabaseCatalogProduct | null> {
