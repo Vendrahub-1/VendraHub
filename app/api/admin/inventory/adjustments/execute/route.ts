@@ -13,7 +13,7 @@ type Approval = {
 };
 type VariantCheck = {
   productVariant: null | {
-    id: string; title: string; sku: string | null;
+    id: string; title: string; sku: string | null; product: { id: string };
     inventoryItem: { id: string; tracked: boolean; inventoryLevels: { nodes: Array<{ location: { id: string; name: string }; quantities: Array<{ name: string; quantity: number }> }> } };
   };
 };
@@ -40,7 +40,7 @@ const PRODUCT_MIRROR_QUERY = `query VendraHubInventoryProductMirror($id: ID!) {
   }
 }`;
 const VARIANT_QUERY = `query VendraHubApprovedInventoryCheck($id: ID!) {
-  productVariant(id: $id) { id title sku inventoryItem { id tracked inventoryLevels(first: 50) { nodes { location { id name } quantities(names: ["available"]) { name quantity } } } } }
+  productVariant(id: $id) { id title sku product { id } inventoryItem { id tracked inventoryLevels(first: 50) { nodes { location { id name } quantities(names: ["available"]) { name quantity } } } } }
 }`;
 
 export async function POST(request: NextRequest) {
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
     let mirroredQuantity: number | null = null;
     try {
       const fresh = await shopifyAdminGraphql<ProductMirror>(PRODUCT_MIRROR_QUERY, {
-        id: 'gid://shopify/Product/' + variantId.split('/').pop(),
+        id: variant.product.id,
       });
       if (!fresh.product) throw new Error('Shopify product was not returned after inventory adjustment.');
       const freshVariant = fresh.product.variants.nodes.find(item => item.id === variantId);
