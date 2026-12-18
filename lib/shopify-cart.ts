@@ -119,7 +119,7 @@ export async function createShopifyCheckout(lines: CartLine[]) {
     if (!result?.cart?.checkoutUrl) throw new Error('Shopify did not return a checkout URL.');
 
     const checkout = new URL(result.cart.checkoutUrl);
-    if (checkout.protocol !== 'https:' || !checkout.hostname === shopifyDomain) {
+    if (checkout.protocol !== 'https:' || checkout.hostname !== shopifyDomain) {
       throw new Error('Shopify returned an unexpected checkout destination.');
     }
     return { cartId: result.cart.id, checkoutUrl: checkout.toString() };
