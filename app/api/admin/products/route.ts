@@ -226,7 +226,16 @@ export async function POST(request: NextRequest) {
         return json({ error: 'Product creation failed after Shopify created a product, and automatic cleanup failed. Inspect this draft before retrying.', partial: true, productId: createdProductId }, 502);
       }
     }
-    console.error('Shopify product create failed:', error instanceof Error ? error.message : String(error));
-    return json({ error: 'Product could not be created. Any incomplete draft was automatically removed; verify Shopify Admin API product write permissions.' }, 502);
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('Shopify product create failed:', detail);
+    const safeDetail = detail
+      .replace(/(shpat_|shpca_|shppa_|shpss_)[A-Za-z0-9_-]+/g, '[REDACTED_TOKEN]')
+      .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+      .replace(/[\r\n]+/g, ' ')
+      .slice(0, 240);
+    return json({
+      error: 'Product creation failed: ' + safeDetail,
+      cleanup: createdProductId ? 'attempted' : 'not_required',
+    }, 502);
   }
 }

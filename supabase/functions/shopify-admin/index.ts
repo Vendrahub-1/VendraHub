@@ -75,12 +75,8 @@ async function authorizeAdmin(req: Request): Promise<{ ok: true } | { ok: false;
 }
 
 async function shopifyGraphQL(query: string, variables: Record<string, unknown> = {}) {
-  const configuredDomain = (Deno.env.get("SHOPIFY_STORE_DOMAIN")?.trim() ?? "")
-    .replace(/^https?:\/\//, "").split("/")[0].toLowerCase();
-  // Pin outbound Shopify requests to this store to prevent environment-driven SSRF.
-  if (configuredDomain !== "vendrahub-jwhcmopf.myshopify.com") {
-    return { ok: false as const, status: 503, error: "shopify_admin_configuration_missing" };
-  }
+  // Pin outbound Shopify requests to the approved store. Do not require a duplicate
+  // SHOPIFY_STORE_DOMAIN secret: the store is deliberately fixed here.
   const domain = "vendrahub-jwhcmopf.myshopify.com";
   const staticToken = Deno.env.get("SHOPIFY_ADMIN_ACCESS_TOKEN")?.trim();
   const clientId = Deno.env.get("SHOPIFY_CLIENT_ID_v2")?.trim()
@@ -93,9 +89,13 @@ async function shopifyGraphQL(query: string, variables: Record<string, unknown> 
   if (!staticToken && (!clientId || !clientSecret)) {
     return { ok: false as const, status: 503, error: "shopify_admin_configuration_missing" };
   }
+  // Prefer the merchant-installed Admin API access token when present. The previous
+  // implementation always attempted client_credentials whenever client ID/secret
+  // existed, overriding a valid access token and causing product writes to fail
+  // when that exchange was unavailable or the app installation context differed.
   let token = staticToken ?? "";
   try {
-    if (clientId && clientSecret) {
+    if (!staticToken && clientId && clientSecret) {
       const tokenResponse = await fetch(`https://${domain}/admin/oauth/access_token`, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
