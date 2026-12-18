@@ -63,27 +63,20 @@ const ORDERS_QUERY = `
 export async function GET(request: NextRequest) {
  const auth = await requireOwner();
  if ('response' in auth) return auth.response;
- const after = request.nextUrl.searchParams.get('after');
- if (after && after.length > 512) return json({ error: 'Invalid order pagination cursor.' }, 400);
- try {
-  const scopeData = await shopifyAdminGraphql<ScopeResult>(SCOPES_QUERY);
-  const scopes = new Set(scopeData.currentAppInstallation.accessScopes.map(scope => scope.handle));
-  if (!scopes.has('read_orders')) return json({ error: 'Shopify Admin API is missing read_orders. Grant read_orders to the VendraHub app, reinstall or reauthorize it, then update the deployment credentials.' }, 503);
-  const data = await shopifyAdminGraphql<OrdersResult>(ORDERS_QUERY, { after: after || null });
-  await Promise.all(data.orders.nodes.map(order => syncShopifyOrderToSupabase(auth.supabase, order)));
-  const ids = data.orders.nodes.map(order => order.id);
-  const mirrored = ids.length ? await auth.supabase.from('orders').select('shopify_order_gid,shopify_payload').in('shopify_order_gid', ids) : { data: [], error: null };
-  if (mirrored.error) throw new Error('Supabase could not read back the synchronised Shopify orders: ' + mirrored.error.message);
-  const byId = new Map((mirrored.data ?? []).map((row: { shopify_order_gid: string; shopify_payload: unknown }) => [row.shopify_order_gid, row.shopify_payload]));
-  const orders = ids.map(id => byId.get(id)).filter(Boolean);
-  return json({ orders, pageInfo: data.orders.pageInfo, source: 'supabase_mirror' });
- } catch (error) {
-  const detail = error instanceof Error ? error.message : String(error);
-  console.error('Admin orders lookup failed:', detail);
-  if (/credentials are not configured|domain is missing or invalid/i.test(detail)) return json({ error: 'Shopify Admin API credentials are missing from this Cloudflare environment. Configure SHOPIFY_STORE_DOMAIN, SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET as server-side secrets.' }, 503);
-  if (/token exchange failed \(401\)|invalid_client|unauthorized_client/i.test(detail)) return json({ error: 'Shopify rejected the Admin API app credentials. Verify the Client ID and Client Secret, then reauthorize the app.' }, 503);
-  if (/access denied|not authorized|permission|scope/i.test(detail)) return json({ error: 'Shopify denied order access. Confirm read_orders is granted to the same app credentials used by this deployment and that the app has been reauthorized.' }, 502);
-  if (/protected customer data|customer data/i.test(detail)) return json({ error: 'Shopify requires protected customer-data approval for the requested fields. This order list does not request customer names, emails, phone numbers or addresses; review the Shopify app approval and field access.' }, 502);
-  return json({ error: 'Shopify Admin API request failed: ' + detail.slice(0, 220) }, 502);
+ const after = request.nextUrl.searchParams.get('after') ?? '0';
+ const offset = /^\\d+$/.test(after) ? Number(after) : NaN;
+ if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) return json({ error: 'Invalid order pagination cursor.' }, 400);
+ const { data, count, error } = await auth.supabase.from('orders')
+  .select('shopify_order_gid,shopify_payload,placed_at', { count: 'exact' })
+  .not('shopify_payload', 'is', null)
+  .order('placed_at', { ascending: false })
+  .range(offset, offset + 49);
+ if (error) {
+  console.error('Admin Supabase order list failed:', error.message);
+  return json({ error: 'Could not load orders from Supabase.' }, 500);
  }
+ const rows = data ?? [];
+ const orders = rows.map(row => row.shopify_payload).filter(Boolean);
+ const hasNextPage = offset + rows.length < (count ?? 0);
+ return json({ orders, pageInfo: { hasNextPage, endCursor: hasNextPage ? String(offset + rows.length) : null }, source: 'supabase' });
 }
