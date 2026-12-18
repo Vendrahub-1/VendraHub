@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000 || String(offset) !== after) return json({ error: 'Invalid product pagination cursor.' }, 400);
   try {
     let query = auth.supabase.from('products')
-      .select('id,shopify_product_gid,title,handle,description,vendor,product_type,currency,status,updated_at,storefront_published,markup_percent,shopify_payload,product_variants(id,shopify_variant_gid,title,price,currency,supplier_sku,inventory_quantity,available_for_sale,shopify_payload),product_images(image_url,alt_text,position)', { count: 'exact' })
+      .select('id,shopify_product_gid,title,handle,description,vendor,product_type,currency,status,updated_at,storefront_published,markup_percent,shopify_payload,product_variants(id,shopify_variant_gid,title,price,currency,sku,supplier_sku,inventory_quantity,available_for_sale,shopify_payload),product_images(image_url,alt_text,position)', { count: 'exact' })
       .order('updated_at', { ascending: false })
       .range(offset, offset + 39);
     if (status === 'ACTIVE' || status === 'DRAFT' || status === 'ARCHIVED') query = query.eq('status', status.toLowerCase());
@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
           id: variant.shopify_variant_gid ?? variant.id,
           title: variant.title ?? 'Default',
           price: String(variant.price ?? 0),
-          sku: variant.supplier_sku ?? (typeof variantPayload.sku === 'string' ? variantPayload.sku : null),
+          sku: variant.sku ?? variant.supplier_sku ?? (typeof variantPayload.sku === 'string' ? variantPayload.sku : null),
           inventoryQuantity: variant.inventory_quantity ?? null,
           availableForSale: variant.available_for_sale ?? ((variant.inventory_quantity ?? 0) > 0),
           selectedOptions,
