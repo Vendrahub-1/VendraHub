@@ -75,7 +75,7 @@ async function authorizeAdmin(req: Request): Promise<{ ok: true } | { ok: false;
 }
 
 async function exchangeShopifyToken(domain: string, clientId: string, clientSecret: string) {
-  const tokenResponse = await fetch(\`https://\${domain}/admin/oauth/access_token\`, {
+  const tokenResponse = await fetch("https://" + domain + "/admin/oauth/access_token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
@@ -127,7 +127,7 @@ async function shopifyGraphQL(query: string, variables: Record<string, unknown> 
       token = exchanged.token;
     }
 
-    const requestGraphQL = (accessToken: string) => fetch(\`https://\${domain}/admin/api/\${version}/graphql.json\`, {
+    const requestGraphQL = (accessToken: string) => fetch("https://" + domain + "/admin/api/" + version + "/graphql.json", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Shopify-Access-Token": accessToken },
       body: JSON.stringify({ query, variables }),
@@ -136,8 +136,7 @@ async function shopifyGraphQL(query: string, variables: Record<string, unknown> 
 
     let response = await requestGraphQL(token);
 
-    // A stale/revoked stored token must not permanently block the app credentials
-    // already configured in Supabase. Retry once with a freshly exchanged token.
+    // A stale/revoked stored token must not permanently block configured app credentials.
     if (response.status === 401 && staticToken && clientId && clientSecret) {
       const exchanged = await exchangeShopifyToken(domain, clientId, clientSecret);
       if (!exchanged.ok) {
