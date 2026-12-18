@@ -7,7 +7,7 @@ type Product = {
  status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED'; publishedAt: string | null; onlineStorePublished: boolean; tags: string[];
  resourcePublicationsV2: { nodes: Array<{ isPublished: boolean; publication: { catalog: { title: string } | null } }> };
  featuredImage: { url: string; altText: string | null } | null;
- media: { nodes: Array<{ mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
+ media: { nodes: Array<{ id: string; mediaContentType: string; status: string; preview: { image: { url: string; altText: string | null } | null } | null }> };
  options: Array<{ id: string; name: string; position: number; optionValues: Array<{ id: string; name: string }> }>;
  variants: { nodes: Array<{ id: string; title: string; price: string; sku: string | null; inventoryQuantity: number | null; availableForSale: boolean; selectedOptions: Array<{ name: string; value: string }> }> };
 };
@@ -26,6 +26,7 @@ export default function ProductsManager() {
  const [status, setStatus] = useState<(typeof statuses)[number]>('ALL');
  const [loading, setLoading] = useState(true);
  const [saving, setSaving] = useState(false);
+ const [syncing, setSyncing] = useState(false);
  const [error, setError] = useState('');
  const [notice, setNotice] = useState('');
  const [editing, setEditing] = useState<Product | null>(null);
@@ -81,6 +82,37 @@ export default function ProductsManager() {
    setLoadingMore(false);
   }
  }, [filterKey, loadingMore, nextCursor, query, status]);
+
+ async function syncCatalogue() {
+  if (syncing) return;
+  setSyncing(true); setError(''); setNotice('Starting full Shopify catalogue sync…');
+  let cursor: string | null = null;
+  let totalProducts = 0; let totalVariants = 0; let totalImages = 0;
+  try {
+   for (let batch = 0; batch < 30; batch += 1) {
+    const url = '/api/admin/shopify/sync?pages=5' + (cursor ? '&after=' + encodeURIComponent(cursor) : '');
+    const response = await fetch(url, { method: 'POST', cache: 'no-store' });
+    const data = await response.json();
+    totalProducts += Number(data.syncedProducts ?? 0);
+    totalVariants += Number(data.syncedVariants ?? 0);
+    totalImages += Number(data.syncedImages ?? 0);
+    if (!response.ok || !data.success) throw new Error(data.error || 'Shopify catalogue sync failed.');
+    if (!data.hasNextPage) {
+     setNotice('Sync complete: ' + totalProducts + ' products, ' + totalVariants + ' variants, and ' + totalImages + ' images saved to Supabase.');
+     await load();
+     return;
+    }
+    cursor = data.nextCursor;
+    if (!cursor) throw new Error('Shopify returned another page without a continuation cursor.');
+    setNotice('Synchronised ' + totalProducts + ' products so far…');
+   }
+   throw new Error('Sync stopped safely after 30 batches. Run it again to continue.');
+  } catch (reason) {
+   setError(reason instanceof Error ? reason.message : 'Shopify catalogue sync failed.');
+   setNotice('Saved so far: ' + totalProducts + ' products, ' + totalVariants + ' variants, ' + totalImages + ' images.');
+   await load();
+  } finally { setSyncing(false); }
+ }
 
  const openCreate = () => { setEditing(null); setForm(emptyForm); setCreating(true); setNotice(''); };
  const openEdit = (product: Product) => {
@@ -161,7 +193,7 @@ export default function ProductsManager() {
     <label>Search products<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by product title…" /></label>
     <label>Product status<select value={status} onChange={event => setStatus(event.target.value as (typeof statuses)[number])}>{statuses.map(value => <option key={value} value={value}>{value === 'ALL' ? 'All statuses' : value}</option>)}</select></label>
    </div>
-   <button type="button" className="admin-products-primary" onClick={openCreate}>+ Add product</button>
+   <div className="admin-products-toolbar-actions"><button type="button" className="admin-products-secondary" onClick={() => void syncCatalogue()} disabled={syncing || loading}>{syncing ? "Synchronising…" : "Sync Shopify to Supabase"}</button><button type="button" className="admin-products-primary" onClick={openCreate}>+ Add product</button></div>
   </div>
   {notice && <p className="admin-products-notice" role="status">{notice}</p>}
   {error && <p className="admin-products-error" role="alert">{error}</p>}
