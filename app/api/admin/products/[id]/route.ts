@@ -1,9 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { shopifyAdminGraphql } from '@/lib/shopify-admin';
 import { requireAdminOwner } from '@/lib/admin/owner-auth';
+import { syncShopifyProductToSupabase } from '@/lib/shopify-sync';
 
 export const dynamic = 'force-dynamic';
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const PRODUCT_MIRROR_QUERY = `
+ query VendraHubProductMirror($id: ID!) {
+  shop { currencyCode }
+  product(id: $id) {
+   id title handle descriptionHtml vendor productType status publishedAt tags
+   featuredMedia { ... on MediaImage { image { url altText } } }
+   media(first: 20) { nodes { mediaContentType status preview { image { url altText } } } }
+   resourcePublicationsV2(first: 20) { nodes { isPublished publication { catalog { title } } } }
+   options { id name position optionValues { id name } }
+   variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
+  }
+ }`;
+async function mirrorProduct(supabase: Awaited<ReturnType<typeof import('@/lib/supabase/server').createClient>>, id: string) {
+ const data = await shopifyAdminGraphql<{ shop: { currencyCode: string }; product: ProductSnapshot['product'] & Record<string, unknown> | null }>(PRODUCT_MIRROR_QUERY, { id });
+ if (!data.product) throw new Error('Shopify product was not available for Supabase synchronisation.');
+ await syncShopifyProductToSupabase(supabase, data.product as never, data.shop.currencyCode);
+}
 async function ownerSession() {
   return requireAdminOwner();
 }
@@ -136,6 +154,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return json({ error: media.productUpdate.userErrors.map(item => item.message).join(' ') || 'Image addition failed; product and variant changes were rolled back.' }, 422);
    }
   }
+  await mirrorProduct(auth.supabase, id);
   await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: 'product.updated', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { title, variantCount: updates.length, imageAdded: Boolean(imageUrl) } });
   return json({ product: updated.productUpdate.product, message: 'Product details and variant prices/SKUs saved.' });
  } catch (error) {
@@ -171,6 +190,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
      productOptionsCreate(productId: $productId, options: $options, variantStrategy: $variantStrategy) { product { id } userErrors { field message } }
     }`, { productId: id, options: [{ name: optionName, position, values: values.map(name => ({ name })) }], variantStrategy: 'CREATE' });
    if (created.productOptionsCreate.userErrors.length) return json({ error: created.productOptionsCreate.userErrors.map(item => item.message).join(' ') }, 422);
+   await mirrorProduct(auth.supabase, id);
    await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: 'product.option_created', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { optionName, valueCount: values.length } });
    return json({ success: true, message: `Option "${optionName}" created with ${values.length} values. Shopify generated the initial variants.` });
   } catch (error) {
@@ -194,6 +214,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
      productVariantsBulkCreate(productId: $productId, variants: $variants) { productVariants { id title } userErrors { field message } }
     }`, { productId: id, variants: [{ price: priceValue.toFixed(2), inventoryItem: { sku: skuValue || null, tracked: true }, optionValues: normalized }] });
    if (created.productVariantsBulkCreate.userErrors.length) return json({ error: created.productVariantsBulkCreate.userErrors.map(item => item.message).join(' ') }, 422);
+   await mirrorProduct(auth.supabase, id);
    await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: 'product.variant_created', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { sku: skuValue, variantCount: created.productVariantsBulkCreate.productVariants.length } });
    return json({ success: true, variants: created.productVariantsBulkCreate.productVariants, message: 'Product variant created.' }, 201);
   } catch (error) {
@@ -225,6 +246,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
    }
    return json({ error: errors.map(item => item.message).join(' ') }, 422);
   }
+  await mirrorProduct(auth.supabase, id);
   await auth.supabase.from('audit_events').insert({ actor_id: auth.user.id, action: action === 'publish' ? 'product.published' : 'product.unpublished', resource_type: 'shopify_product', resource_id: id, outcome: 'success', details: { publication: publication.catalog?.title ?? 'Online Store' } });
   return json({ success: true, message: action === 'publish' ? 'Product published to the Online Store channel.' : 'Product unpublished from the Online Store channel.' });
  } catch (error) {
