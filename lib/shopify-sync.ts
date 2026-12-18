@@ -10,14 +10,6 @@ type ShopifyVariant = {
   inventoryQuantity?: number | null;
   availableForSale?: boolean;
   selectedOptions?: Array<{ name: string; value: string }>;
-  inventoryItem?: {
-    id: string;
-    inventoryLevels?: { nodes: Array<{
-      id: string;
-      location: { id: string; name: string };
-      quantities: Array<{ name: string; quantity: number }>;
-    }> };
-  };
 };
 
 type ShopifyProduct = {
@@ -139,30 +131,6 @@ export async function syncShopifyProductToSupabase(
     throwDbError('product image', imageResult.error);
   }
 
-  // Store each Shopify location's available quantity against the matching local variant.
-  for (const variant of variants) {
-    const localVariantId = variantIds.get(variant.id);
-    if (!localVariantId) continue;
-    const levels = variant.inventoryItem?.inventoryLevels?.nodes ?? [];
-    for (const level of levels) {
-      const locationResult = await supabase.from('inventory_locations').upsert({
-        shopify_location_gid: level.location.id,
-        name: level.location.name,
-        location_type: 'owned',
-      }, { onConflict: 'shopify_location_gid' }).select('id').single();
-      throwDbError('inventory location', locationResult.error);
-      if (!locationResult.data) throw new Error('Supabase inventory location sync returned no row.');
-      const available = level.quantities.find((quantity) => quantity.name === 'available')?.quantity ?? 0;
-      const inventoryResult = await supabase.from('inventory_items').upsert({
-        variant_id: localVariantId,
-        location_id: locationResult.data.id,
-        available_quantity: available,
-        supplier_reported: false,
-        checked_at: new Date().toISOString(),
-      }, { onConflict: 'variant_id,location_id' });
-      throwDbError('inventory level', inventoryResult.error);
-    }
-  }
   return productResult.data.shopify_payload ?? product;
 }
 
