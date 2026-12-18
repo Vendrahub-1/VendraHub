@@ -18,14 +18,15 @@ async function env(name: string): Promise<string> {
   return process.env[name] ?? '';
 }
 
-function safeEqualHex(a: string, b: string): boolean {
-  if (!/^[a-f0-9]{64}$/i.test(a) || !/^[a-f0-9]{64}$/i.test(b)) return false;
-  return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+function safeEqualBase64(signature: string, expected: Buffer): boolean {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(signature)) return false;
+  const provided = Buffer.from(signature, 'base64');
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
 }
 
 async function verifyHmac(raw: string, signature: string, secret: string) {
-  const expected = createHmac('sha256', secret).update(raw, 'utf8').digest('hex');
-  return safeEqualHex(signature, expected);
+  const expected = createHmac('sha256', secret).update(raw, 'utf8').digest();
+  return safeEqualBase64(signature, expected);
 }
 
 const INVENTORY_PRODUCT_QUERY = `query WebhookInventoryProduct($id: ID!) { inventoryItem(id: $id) { variant { product { id } } } }`;
