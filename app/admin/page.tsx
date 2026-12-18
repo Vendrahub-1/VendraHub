@@ -20,7 +20,7 @@ function MetricCard({ label, value, detail }: { label: string; value: string; de
 export default async function AdminPage() {
   const supabase = await createClient();
   const [
-    productsResult, variantsResult, imagesResult, ordersResult,
+    productsResult, variantsResult, imagesResult, ordersResult, ordersCountResult,
     customersResult, shopifyCustomersResult, ticketsResult, auditResult, supplierResult,
   ] = await Promise.all([
     supabase.from('products').select('id', { count: 'exact', head: true }),
