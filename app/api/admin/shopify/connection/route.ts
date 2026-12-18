@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminOwner } from "@/lib/admin/owner-auth";
-import { shopifyAdminGraphql } from "@/lib/shopify-admin";
+import { shopifyAdminGraphql } from "@/lib/shopify-admin-supabase";
 
 export const dynamic = "force-dynamic";
 
