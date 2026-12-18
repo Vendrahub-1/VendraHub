@@ -17,10 +17,10 @@ const PRODUCT_MIRROR_QUERY = `
    variants(first: 250) { nodes { id title price sku inventoryQuantity availableForSale selectedOptions { name value } } }
   }
  }`;
-async function mirrorProduct(supabase: Awaited<ReturnType<typeof import('@/lib/supabase/server').createClient>>, id: string) {
- const data = await shopifyAdminGraphql<{ shop: { currencyCode: string }; product: ProductSnapshot['product'] & Record<string, unknown> | null }>(PRODUCT_MIRROR_QUERY, { id });
+async function mirrorProduct(supabase: Parameters<typeof syncShopifyProductToSupabase>[0], id: string) {
+ const data = await shopifyAdminGraphql<{ shop: { currencyCode: string }; product: Parameters<typeof syncShopifyProductToSupabase>[1] | null }>(PRODUCT_MIRROR_QUERY, { id });
  if (!data.product) throw new Error('Shopify product was not available for Supabase synchronisation.');
- await syncShopifyProductToSupabase(supabase, data.product as never, data.shop.currencyCode);
+ await syncShopifyProductToSupabase(supabase, data.product, data.shop.currencyCode);
 }
 async function ownerSession() {
   return requireAdminOwner();
