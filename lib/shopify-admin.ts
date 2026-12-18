@@ -51,8 +51,8 @@ async function firstConfigured(...names: string[]): Promise<string | undefined> 
 
 async function getShopifyConfig() {
   const [clientId, clientSecret, configuredDomain] = await Promise.all([
-    firstConfigured("SHOPIFY_ADMIN_CLIENT_ID", "SHOPIFY_CLIENT_ID"),
-    firstConfigured("SHOPIFY_ADMIN_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET"),
+    firstConfigured("Shopify_client_ID_v2", "SHOPIFY_ADMIN_CLIENT_ID", "SHOPIFY_CLIENT_ID"),
+    firstConfigured("Shopify_Cline_secret_V2", "SHOPIFY_ADMIN_CLIENT_SECRET", "SHOPIFY_CLIENT_SECRET"),
     firstConfigured("SHOPIFY_STORE_ADMIN_DOMAIN", "SHOPIFY_STORE_DOMAIN"),
   ]);
   const domain = (configuredDomain ?? "").replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
