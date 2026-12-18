@@ -77,23 +77,6 @@ const CUSTOMER_QUERY = `
 
 type ResourceResult = { synced: number; hasNextPage: boolean; nextCursor: string | null; error?: string };
 
-async function syncProducts(maxPages: number, initialCursor: string | null): Promise<ResourceResult & { variants: number; images: number; currencyCode: string }> {
- let cursor = initialCursor, synced = 0, variants = 0, images = 0, hasNextPage = true, currencyCode = 'USD';
- for (let page = 0; page < maxPages && hasNextPage; page++) {
-  const result = await shopifyAdminGraphql<ProductPage>(PRODUCT_QUERY, { after: cursor });
-  currencyCode = result.shop.currencyCode;
-  for (const product of result.products.nodes) {
-   await syncShopifyProductToSupabase((await requireAdminOwner()).supabase, product, currencyCode);
-   synced++; variants += product.variants.nodes.length;
-   images += product.media.nodes.filter(media => media.mediaContentType === 'IMAGE' && Boolean(media.preview?.image?.url)).length;
-  }
-  hasNextPage = result.products.pageInfo.hasNextPage;
-  cursor = result.products.pageInfo.endCursor;
-  if (!result.products.nodes.length) break;
- }
- return { synced, variants, images, currencyCode, hasNextPage, nextCursor: hasNextPage ? cursor : null };
-}
-
 export async function POST(request: NextRequest) {
  const auth = await requireAdminOwner();
  if ('response' in auth) return auth.response;
