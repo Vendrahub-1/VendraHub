@@ -1,5 +1,6 @@
 'use client';
 import { FormEvent, useEffect, useState } from 'react';
+import PaystackConnectionCheck from '@/components/admin/paystack-connection-check';
 type Preferences={dashboard:boolean;email:boolean;sms:boolean;events:{low_stock:boolean;order_updates:boolean;refund_updates:boolean;reconciliation_exceptions:boolean;security_alerts:boolean}};
 type Profile={brand_tagline?:string;business_model?:string;store_domain?:string;base_currency?:string};
 const defaults:Preferences={dashboard:true,email:false,sms:false,events:{low_stock:true,order_updates:true,refund_updates:true,reconciliation_exceptions:true,security_alerts:true}};
@@ -12,7 +13,7 @@ export default function SettingsManager(){
  async function saveProfile(e:FormEvent){e.preventDefault();await save('store_profile',{brand_tagline:profile.brand_tagline??'',business_model:profile.business_model??'dropshipping'});}
  async function savePrefs(e:FormEvent){e.preventDefault();await save('notification_preferences',prefs);}
  if(loading)return <div className="admin-card admin-empty">Loading secure settings…</div>;
- return <section className="admin-card admin-settings-card" style={{marginBottom:'1rem'}}>
+ return <><PaystackConnectionCheck /><section className="admin-card admin-settings-card" style={{marginBottom:'1rem'} }>
   <div className="card-heading"><div><h3>Editable settings</h3><p>Changes are validated server-side and written to the audit log. Domain, currency and live-commerce safety switches remain locked.</p></div><span className="state">Audited updates</span></div>
   {error&&<p className="admin-products-error" role="alert">{error}</p>}{notice&&<p className="admin-products-notice" role="status">{notice}</p>}
   <form className="admin-product-form" onSubmit={saveProfile}>
@@ -28,5 +29,5 @@ export default function SettingsManager(){
    {(Object.keys(defaults.events) as Array<keyof Preferences['events']>).map(k=><label key={k} style={{display:'flex',gap:'.6rem',alignItems:'center'}}><input type="checkbox" checked={prefs.events[k]} onChange={e=>setPrefs(p=>({...p,events:{...p.events,[k]:e.target.checked}}))}/>{k.replaceAll('_',' ')}</label>)}
    <button className="admin-products-primary" type="submit" disabled={saving}>Save notification preferences</button>
   </form>
- </section>;
+ </section></>;
 }
