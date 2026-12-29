@@ -34,6 +34,13 @@ jobs:
         env:
           CHECKOUT_ENABLED: 'false'
           NEXT_PUBLIC_CHECKOUT_ENABLED: 'false'
+      - name: Install Chromium for browser smoke tests
+        run: npx playwright install --with-deps chromium
+      - name: Run storefront browser smoke tests
+        run: npm run test:e2e
+        env:
+          CHECKOUT_ENABLED: 'false'
+          NEXT_PUBLIC_CHECKOUT_ENABLED: 'false'
 
   deploy-customer-preview:
     needs: verify
