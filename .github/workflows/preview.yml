@@ -1,6 +1,9 @@
 name: VendraHub isolated preview deployment
 
 on:
+  push:
+    branches:
+      - chore/automated-testing-preview-gates
   workflow_dispatch:
     inputs:
       deploy_admin:
