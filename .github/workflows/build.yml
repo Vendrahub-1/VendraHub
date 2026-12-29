@@ -34,6 +34,9 @@ jobs:
       - name: Cloudflare vinext compatibility audit
         run: npx --yes vinext check
 
+      - name: Unit tests
+        run: npm test
+
       - name: TypeScript verification
         run: npx tsc --noEmit
 
@@ -42,6 +45,7 @@ jobs:
 
   deploy-customer-production:
     name: Deploy customer storefront to Cloudflare production
+    environment: production
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: nextjs-build
     runs-on: ubuntu-latest
@@ -76,6 +80,7 @@ jobs:
 
   deploy-admin-production:
     name: Deploy admin Worker to Cloudflare production
+    environment: production
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: nextjs-build
     runs-on: ubuntu-latest
