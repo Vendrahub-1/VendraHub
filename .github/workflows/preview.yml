@@ -70,7 +70,7 @@ jobs:
           npx @vinext/cloudflare deploy
 
   deploy-admin-preview:
-    if: inputs.deploy_admin
+    if: github.event_name == 'push' || inputs.deploy_admin
     needs: verify
     runs-on: ubuntu-latest
     environment: preview
