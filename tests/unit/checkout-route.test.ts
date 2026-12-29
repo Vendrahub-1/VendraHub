@@ -24,8 +24,8 @@ describe('POST /api/checkout', () => {
   });
   it('hands valid cart lines to Shopify and returns the result', async () => {
     process.env.CHECKOUT_ENABLED = 'true';
-    const result = { checkoutUrl: 'https://checkout.example/session' };
-    checkout.mockResolvedValue(result as Awaited<ReturnType<typeof createShopifyCheckout>>);
+    const result = { cartId: 'gid://shopify/Cart/test', checkoutUrl: 'https://checkout.example/session' };
+    checkout.mockResolvedValue(result);
     const lines = [{ merchandiseId: 'gid://shopify/ProductVariant/1', quantity: 2 }];
     const response = await POST(request({ lines }));
     expect(response.status).toBe(200);
